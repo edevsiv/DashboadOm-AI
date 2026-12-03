@@ -6,7 +6,7 @@ Uma face interativa do Omalauncher para monitorar agentes de IA, sessões, model
 
 ## Recursos
 
-- Estado operacional ao vivo de `~/.cache/ai-agent-center/state.json`.
+- Estado operacional ao vivo da API local do OpenCode, com `~/.cache/ai-agent-center/state.json` como fallback.
 - Dados reais de sessões, modelos, tokens, cache e custos do SQLite do OpenCode.
 - Cards responsivos com detalhes contextuais ao toque.
 - Seleção de modelo com detalhamento de tokens, cache, provedor, agentes e datas.
@@ -40,7 +40,7 @@ Uma face interativa do Omalauncher para monitorar agentes de IA, sessões, model
 ## Instalação
 
 ```bash
-pacman -S --needed jq sqlite
+pacman -S --needed jq sqlite python
 cp ai-management-center.owl ~/.config/omalauncher/widgets/
 owl-check ~/.config/omalauncher/widgets/ai-management-center.owl
 ```
@@ -54,7 +54,8 @@ A face lê somente dados locais:
 - `android.agents`
 - `android.system`
 - `android.device`
-- `~/.cache/ai-agent-center/state.json`
+- API local do OpenCode (`/api/session/active`, sessões e mensagens das sessões ativas)
+- `~/.cache/ai-agent-center/state.json` como fallback da ponte
 - `~/.local/share/opencode/opencode.db`
 
 Ela não lê credenciais nem exporta chaves de API. Quotas e limites externos não são exibidos porque as integrações locais não fornecem dados autenticados de cobrança.
@@ -64,4 +65,3 @@ Veja [DATA-SOURCES.md](docs/DATA-SOURCES.md), [ARCHITECTURE.md](docs/ARCHITECTUR
 ## Licença
 
 MIT. Veja [LICENSE](LICENSE).
-

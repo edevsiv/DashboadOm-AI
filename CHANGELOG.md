@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.1
+
+- Fixed live network status by querying the local OpenCode API every 2 seconds.
+- Added active-session tool interactions to the agent office.
+- Added OpenCode `build` → installed `opencode` agent mapping.
+- Kept the bridge snapshot as a fallback when the helper process is available.
+
 ## 2.0.0
 
 - Renamed the interface to **DASHBOARD IA**.
@@ -10,4 +17,3 @@
 - Added model-filtered spending charts.
 - Removed unsupported quota and external-limit claims.
 - Added English and Brazilian Portuguese documentation.
-

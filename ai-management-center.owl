@@ -9,13 +9,86 @@ face "Central de Gerenciamento de IA" {
     category: "productivity"
   }
 
-  requires { pacman: ["jq", "sqlite"] }
+  requires { pacman: ["jq", "sqlite", "python"] }
 
   source now = clock every 1s
   source agents = android.agents
   source sys = android.system every 10s
   source dev = android.device
   source liveState = file("~/.cache/ai-agent-center/state.json") json
+  source directLive = cmd("""
+    python3 - <<'PY'
+    import base64
+    import json
+    import urllib.request
+    from pathlib import Path
+
+    try:
+        cfg = json.loads(Path.home().joinpath('.local/state/opencode/service.json').read_text())
+        base = str(cfg['url']).rstrip('/')
+        auth = 'Basic ' + base64.b64encode(('opencode:' + cfg['password']).encode()).decode()
+
+        def get(path):
+            request = urllib.request.Request(
+                base + path,
+                headers={'Authorization': auth, 'Accept': 'application/json'},
+            )
+            with urllib.request.urlopen(request, timeout=3) as response:
+                return json.load(response)
+
+        active_map = (get('/api/session/active') or {}).get('data') or {}
+        sessions = (get('/api/session?limit=30&order=desc') or {}).get('data') or []
+        visible = []
+        activity = []
+        for session in sessions[:20]:
+            sid = session.get('id')
+            if not sid:
+                continue
+            model = session.get('model') or {}
+            is_active = sid in active_map
+            item = {
+                'id': sid,
+                'title': session.get('title') or sid[:18],
+                'agent': session.get('agent') or '',
+                'model': model.get('id') or '',
+                'status': 'running' if is_active else 'idle',
+                'updated': ((session.get('time') or {}).get('updated') or 0) // 1000,
+            }
+            visible.append(item)
+            if not is_active:
+                continue
+            try:
+                messages = (get('/api/session/' + sid + '/message?limit=8') or {}).get('data') or []
+            except Exception:
+                messages = []
+            for message in messages:
+                for part in message.get('content') or []:
+                    if part.get('type') != 'tool':
+                        continue
+                    state = part.get('state') or {}
+                    tool_input = state.get('input') or {}
+                    detail = tool_input.get('command') or tool_input.get('path') or tool_input.get('description') or ''
+                    activity.append({
+                        'id': part.get('id') or message.get('id'),
+                        'session': sid,
+                        'title': item['title'],
+                        'agent': item['agent'],
+                        'name': part.get('name') or 'tool',
+                        'status': state.get('status') or 'running',
+                        'detail': str(detail)[:240],
+                        'time': ((message.get('time') or {}).get('created') or 0) // 1000,
+                    })
+        print(json.dumps({
+            'ok': True,
+            'source': 'opencode-api',
+            'updated': __import__('time').time(),
+            'sessions': visible,
+            'activity': activity[-40:],
+        }, ensure_ascii=False))
+    except Exception as error:
+        print(json.dumps({'ok': False, 'source': 'opencode-api', 'error': type(error).__name__}))
+    PY
+  """) every 2s json timeout 10s optional
   source telemetry = cmd("""
     db="$HOME/.local/share/opencode/opencode.db"
     state="$HOME/.cache/ai-agent-center/state.json"
@@ -79,9 +152,11 @@ face "Central de Gerenciamento de IA" {
   let byModel = d.byModel ?? []
   let daily = d.daily ?? []
   let dailyByModel = d.dailyByModel ?? []
-  let bridge = liveState ?? d.bridge ?? {}
-  let bridgeSessions = bridge.sessions ?? []
-  let activity = bridge.activity ?? []
+  let snapshot = liveState ?? {}
+  let bridge = d.bridge ?? {}
+  let realtime = directLive != null && directLive.ok == true ? directLive : snapshot.link != null ? snapshot : bridge
+  let bridgeSessions = realtime.sessions ?? []
+  let activity = realtime.activity ?? []
   let installed = agents.installed ?? []
   let active = bridgeSessions.filter(x => x.status == "busy" || x.status == "running")
   let models = byModel.map(x => x.model)
@@ -91,7 +166,7 @@ face "Central de Gerenciamento de IA" {
   let totalReasoning = num(d.totals.reasoning ?? 0)
   let totalTokens = totalInput + totalOutput + totalReasoning
   let totalCost = num(d.totals.cost ?? 0)
-  let live = bridge.link == "live"
+  let live = directLive != null && directLive.ok == true || realtime.link == "live"
   let glass = alpha(surface, 0.78)
   let selectedModel = spendModel == "" ? null : find(byModel, x => x.model == spendModel)
   let maxDayTokens = max(daily.map(x => num(x.tokens))) ?? 1
@@ -337,7 +412,7 @@ face "Central de Gerenciamento de IA" {
               let x = 8 + (i % 3) * (width - 16) / 3
               let y = 12 + floor(i / 3) * 82
               let a = installed[i]
-              let running = any(active, s => s.agent == a.key || s.agent == a.bin || s.agent == a.name)
+              let running = any(active, s => s.agent == a.key || s.agent == a.bin || (a.bin == "opencode" && (s.agent == "build" || s.agent == "opencode")))
               let tint = running ? green : muted
               rect(x, y, (width - 28) / 3, 58, radius: 9 * corners, fill: alpha(surface, 0.82), stroke: tint, width: running ? 2 : 1)
               circle(x + 17, y + 19, 8, fill: alpha(tint, running ? 0.9 : 0.4))
