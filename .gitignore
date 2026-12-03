@@ -1,0 +1,5 @@
+.preview/
+.errors/
+.check/
+.inbox/
+*.swp
