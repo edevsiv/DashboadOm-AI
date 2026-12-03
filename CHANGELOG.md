@@ -6,6 +6,8 @@
 - Added active-session tool interactions to the agent office.
 - Added OpenCode `build` → installed `opencode` agent mapping.
 - Kept the bridge snapshot as a fallback when the helper process is available.
+- Added Canvas views for the orchestrator tree, public execution trace, and conversation branches.
+- Added selectable public trace details without exposing private chain-of-thought.
 
 ## 2.0.0
 
