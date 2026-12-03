@@ -58,7 +58,7 @@ The face reads only local data:
 - `~/.cache/ai-agent-center/state.json` as bridge fallback
 - `~/.local/share/opencode/opencode.db`
 
-It does not read credentials or export API keys. Provider quotas and external limits are not shown because the local integrations do not expose authenticated billing data.
+It reads the OpenCode local service password from `~/.local/state/opencode/service.json` to authenticate to an HTTP loopback URL only. It does not export API keys or send this credential to remote hosts; redirects and environment proxies are disabled. Provider quotas and external limits are not shown because the local integrations do not expose authenticated billing data.
 
 See [DATA-SOURCES.md](docs/DATA-SOURCES.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md) and [INSTALLATION.md](docs/INSTALLATION.md).
 

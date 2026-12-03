@@ -1,56 +1,54 @@
 # Auditoria de segurança — Dashboard IA
 
-**Data:** 3 de dezembro de 2026  
-**Escopo:** revisão estática de alto nível da face `ai-management-center.owl` e da documentação de fontes/arquitetura.  
-**Resultado:** não foi identificada execução de comandos controlada por entrada remota nem envio intencional de dados para terceiros no fluxo normal. Há riscos de privacidade e de validação de destino que devem ser tratados antes de considerar os dados estritamente locais/confiáveis.
+**Revisão inicial:** 3 de dezembro de 2026
+**Reauditoria:** 3 de dezembro de 2026
+**Escopo:** revisão estática de `ai-management-center.owl` e documentação relacionada, incluindo validação das correções aplicadas.
+**Resultado atual:** as duas falhas reportadas foram corrigidas no widget ativo. Permanece um risco residual baixo de privacidade por se tratar de dados operacionais locais exibidos na tela e por agregados históricos ainda serem consultados.
 
-## Resumo executivo
+## Achados iniciais e correções verificadas
 
-O dashboard é observacional e lê a API local do OpenCode, um banco SQLite e um snapshot da ponte. Não há ações para enviar prompts, aprovar ferramentas ou interromper sessões. A principal preocupação de segurança é que a URL lida de `~/.local/state/opencode/service.json` determina o destino para o qual a senha Basic será enviada, sem validação de esquema/host. Além disso, nomes de sessão e trechos de comandos/caminhos de ferramentas podem revelar dados privados na interface.
+### A-01 — Destino da autenticação Basic não era validado
 
-## Achados
+**Inicial: Alta, condicional à configuração local — Corrigido**
 
-### A-01 — Destino da autenticação Basic não é validado
+Antes, o widget usava a URL do arquivo `~/.local/state/opencode/service.json` diretamente e enviava a senha Basic sem verificar o destino.
 
-**Severidade: Alta (condicional à configuração local)**  
-**Evidência:** `ai-management-center.owl`, linhas 27–36: a fonte lê `cfg['url']`, concatena `opencode:` com `cfg['password']`, forma um cabeçalho Basic e faz requisições a `base + path`. Não há validação explícita de esquema, host ou porta.
+**Correção verificada:** a URL agora é analisada e aceita somente como HTTP em loopback (`localhost` ou endereço IP loopback). São rejeitados usuário/senha embutidos, query string e fragmento. O cliente não usa proxies do ambiente e bloqueia redirects, evitando encaminhar Authorization a outro destino. Os IDs de sessão são escapados antes de compor o caminho da API.
 
-Se o arquivo de serviço for alterado (por malware, configuração comprometida ou permissões inadequadas), a senha pode ser enviada a um host controlado por terceiro. URLs sem HTTPS também podem expor a credencial na rede. O arquivo de configuração é local, mas isso não elimina o risco de encaminhamento acidental ou de comprometimento local.
+**Risco residual:** a comunicação HTTP local não fornece criptografia contra outro processo local com capacidade de interceptar/trafegar no loopback. A proteção do arquivo de serviço e do próprio host continua fora do escopo do widget. A senha é lida desse arquivo para autenticação, não exibida nem registrada pelo código revisado.
 
-**Recomendação:** aceitar apenas `http` para loopback (`localhost`, `127.0.0.1` ou `::1`) ou `https` para um destino explicitamente permitido; rejeitar usuário/senha embutidos, redirects para outro host e esquemas inesperados. Não encaminhar o cabeçalho Authorization em redirects. Proteger o arquivo de serviço com permissões restritas e evitar registrar URL ou credenciais.
+### A-02 — Títulos e detalhes de ferramenta podiam revelar dados privados
 
-### A-02 — Dados potencialmente sensíveis aparecem sem redação
+**Inicial: Média — Corrigido**
 
-**Severidade: Média**  
-**Evidência:** linhas 51–52 e 71–80 coletam título de sessão, agente, nome da ferramenta e até 240 caracteres de `command`, `path` ou `description`; linhas 277–280 e 463–479 exibem atividade/detalhes. O código não exibe conteúdo de mensagens de texto, mas comandos e caminhos podem conter nomes de usuário, nomes de arquivos, argumentos ou outros dados confidenciais.
+Antes, títulos reais de sessões e trechos de comandos, caminhos ou descrições de ferramentas eram incluídos nos dados renderizados.
 
-Qualquer pessoa com acesso visual à tela, captura de tela, gravação ou espelhamento do dispositivo pode observar essas informações. O dashboard também mostra metadados de sessões, agentes e consumo extraídos do banco local.
+**Correção verificada:** a API ao vivo agora usa título genérico e detalhe fixo `Detalhes ocultos`, sem ler `command`, `path` ou `description` da entrada da ferramenta. O fallback do snapshot aplica uma projeção de campos permitidos e também substitui títulos/detalhes por valores genéricos. O snapshot bruto deixou de ser uma fonte direta da UI. O título de sessão foi removido da consulta SQLite.
 
-**Recomendação:** ocultar argumentos/comandos por padrão e permitir revelação explícita; remover caminhos absolutos e mascarar tokens/segredos comuns antes de renderizar. Oferecer uma opção de privacidade que desative atividade detalhada e títulos de sessão.
+**Risco residual:** nomes de agentes/ferramentas, modelos, status, horários e estatísticas ainda são metadados operacionais mostrados na interface. Pessoas com acesso à tela podem observá-los; isso é inerente ao dashboard e não equivale à exposição de conteúdo de prompts ou comandos.
 
-### A-03 — Grande escopo de leitura de dados locais
+### A-03 — Leitura ampla de dados locais
 
-**Severidade: Baixa (impacto de privacidade)**  
-**Evidência:** linhas 100–102 leem até 100 sessões do SQLite, agregados de todo o histórico e dados diários; linhas 105–143 carregam campos do snapshot `state.json`, incluindo atividade, aprovações e sessões. A interface agrega e exibe parte desses dados.
+**Inicial: Baixa — Mitigado parcialmente; residual baixo**
 
-O código não envia intencionalmente esses dados para fora do dispositivo, mas eles são dados operacionais privados e a exposição depende das permissões locais e de quem pode ver a tela. O fallback pode conter campos além dos necessários, embora a interface use apenas alguns.
+O widget ainda consulta estatísticas agregadas de custo/tokens sobre o histórico local para alimentar o painel e lê até 100 linhas recentes do banco. A consulta agora omite títulos e IDs que não são necessários para a UI. O fallback do snapshot retorna somente campos usados, sem aprovações ou estruturas arbitrárias.
 
-**Recomendação:** reduzir a coleta aos campos/quantidades realmente exibidos, documentar a retenção das fontes e garantir permissões restritas no banco e no snapshot. Preferir projeção explícita de campos no fallback em vez de carregar estruturas arbitrárias.
+**Recomendação residual:** se o modelo de privacidade exigir coleta mínima estrita, limitar também o intervalo das agregações históricas e revisar permissões do banco e do snapshot no host.
 
-## Controles observados
+## Verificações após as correções
 
-- Consultas ao SQLite usam SQL constante, sem interpolar dados de sessão na query.
-- O código não executa os comandos observados; eles são tratados como texto para exibição.
-- A exceção da API é reduzida ao tipo (`type(error).__name__`), evitando imprimir detalhes potencialmente sensíveis.
-- As requisições têm timeouts; mensagens detalhadas são limitadas em tamanho.
-- A documentação afirma que a face é observacional e não envia prompts, interrompe sessões ou aprova chamadas de ferramentas.
+- URL remota, esquemas diferentes de HTTP e hosts não-loopback são recusados antes da requisição autenticada.
+- Redirects e proxies de ambiente não são usados pelo cliente da API.
+- Não há leitura nem renderização de entrada de comando/caminho/descrição das ferramentas na fonte ao vivo.
+- A UI não recebe o snapshot bruto: a fonte de fallback sanitiza atividades e sessões por lista permitida.
+- SQL permanece constante (sem interpolação de dados externos); a consulta de sessões não seleciona títulos nem IDs.
+- Comandos observados não são executados pelo widget.
+- `owl-check` compilou o widget ativo após as alterações.
+
+## Conclusão da reauditoria
+
+Não foram identificadas outras falhas de alta ou média severidade no escopo estático revisado. A-01 e A-02 estão corrigidas conforme o código inspecionado. A-03 permanece como observação de privacidade de baixo risco, não como vulnerabilidade de execução ou exfiltração identificada. Esta conclusão não cobre o runtime do Omalauncher/OpenCode, permissões efetivas no dispositivo, dependências, nem testes dinâmicos de rede.
 
 ## Limitações
 
-Esta é uma revisão estática e de alto nível do arquivo OWL e da documentação indicada. Não foram executados testes dinâmicos, análise do runtime do Omalauncher/OpenCode, revisão das permissões efetivas dos arquivos, nem inspeção de todos os componentes externos. As conclusões sobre transporte e autenticação dependem da configuração real do serviço. A auditoria não certifica a segurança do sistema hospedeiro.
-
-## Prioridades sugeridas
-
-1. Validar estritamente host/esquema da URL e impedir encaminhamento de credenciais em redirects.
-2. Reduzir ou mascarar detalhes de ferramentas e títulos sensíveis na UI.
-3. Restringir permissões dos arquivos de configuração/snapshot e minimizar os dados locais lidos.
+Revisão estática de alto nível; não foram executados testes de exploração, testes de rede com servidor falso, análise do runtime nem inspeção das permissões dos arquivos locais. A validação dinâmica limitou-se à compilação com `owl-check`. A auditoria não certifica a segurança do sistema hospedeiro.

@@ -58,7 +58,7 @@ A face lê somente dados locais:
 - `~/.cache/ai-agent-center/state.json` como fallback da ponte
 - `~/.local/share/opencode/opencode.db`
 
-Ela não lê credenciais nem exporta chaves de API. Quotas e limites externos não são exibidos porque as integrações locais não fornecem dados autenticados de cobrança.
+Ela lê a senha local do serviço OpenCode em `~/.local/state/opencode/service.json` para autenticar somente em uma URL HTTP de loopback. Não exporta chaves de API nem envia essa credencial a hosts remotos; redirects e proxies do ambiente são desativados. Quotas e limites externos não são exibidos porque as integrações locais não fornecem dados autenticados de cobrança.
 
 Veja [DATA-SOURCES.md](docs/DATA-SOURCES.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md) e [INSTALLATION.md](docs/INSTALLATION.md).
 

@@ -15,25 +15,44 @@ face "Central de Gerenciamento de IA" {
   source agents = android.agents
   source sys = android.system every 10s
   source dev = android.device
-  source liveState = file("~/.cache/ai-agent-center/state.json") json
   source directLive = cmd("""
     python3 - <<'PY'
     import base64
+    import ipaddress
     import json
+    import urllib.error
+    import urllib.parse
     import urllib.request
     from pathlib import Path
 
     try:
         cfg = json.loads(Path.home().joinpath('.local/state/opencode/service.json').read_text())
-        base = str(cfg['url']).rstrip('/')
+        parsed = urllib.parse.urlsplit(str(cfg['url']))
+        host = (parsed.hostname or '').lower()
+        try:
+            is_loopback = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            is_loopback = host == 'localhost'
+        if (parsed.scheme != 'http' or not is_loopback or parsed.username or parsed.password
+                or parsed.query or parsed.fragment):
+            raise ValueError('OpenCode URL must be plain HTTP on loopback')
+        if parsed.port is not None and not 1 <= parsed.port <= 65535:
+            raise ValueError('Invalid OpenCode port')
+        base = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path.rstrip('/'), '', ''))
         auth = 'Basic ' + base64.b64encode(('opencode:' + cfg['password']).encode()).decode()
+
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, request, response, code, message, headers, new_url):
+                raise urllib.error.HTTPError(request.full_url, code, 'redirect blocked', headers, response)
+
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
         def get(path):
             request = urllib.request.Request(
                 base + path,
                 headers={'Authorization': auth, 'Accept': 'application/json'},
             )
-            with urllib.request.urlopen(request, timeout=3) as response:
+            with opener.open(request, timeout=3) as response:
                 return json.load(response)
 
         active_map = (get('/api/session/active') or {}).get('data') or {}
@@ -48,7 +67,7 @@ face "Central de Gerenciamento de IA" {
             is_active = sid in active_map
             item = {
                 'id': sid,
-                'title': session.get('title') or sid[:18],
+                'title': 'Sessão',
                 'agent': session.get('agent') or '',
                 'model': model.get('id') or '',
                 'parentID': session.get('parentID') or session.get('parentId'),
@@ -59,7 +78,7 @@ face "Central de Gerenciamento de IA" {
             if not is_active:
                 continue
             try:
-                messages = (get('/api/session/' + sid + '/message?limit=8') or {}).get('data') or []
+                messages = (get('/api/session/' + urllib.parse.quote(str(sid), safe='') + '/message?limit=8') or {}).get('data') or []
             except Exception:
                 messages = []
             for message in messages:
@@ -67,8 +86,6 @@ face "Central de Gerenciamento de IA" {
                     if part.get('type') != 'tool':
                         continue
                     state = part.get('state') or {}
-                    tool_input = state.get('input') or {}
-                    detail = tool_input.get('command') or tool_input.get('path') or tool_input.get('description') or ''
                     activity.append({
                         'id': part.get('id') or message.get('id'),
                         'session': sid,
@@ -76,7 +93,7 @@ face "Central de Gerenciamento de IA" {
                         'agent': item['agent'],
                         'name': part.get('name') or 'tool',
                         'status': state.get('status') or 'running',
-                        'detail': str(detail)[:240],
+                        'detail': 'Detalhes ocultos',
                         'time': ((message.get('time') or {}).get('created') or 0) // 1000,
                     })
         print(json.dumps({
@@ -97,7 +114,7 @@ face "Central de Gerenciamento de IA" {
     totals='{"input":0,"output":0,"reasoning":0,"cacheRead":0,"cacheWrite":0,"cost":0}'
     daily='[]'
     if [ -r "$db" ]; then
-      sessions=$(sqlite3 -json "$db" "select id,title,agent,model as modelRaw,cost,tokens_input as input,tokens_output as output,tokens_reasoning as reasoning,tokens_cache_read as cacheRead,tokens_cache_write as cacheWrite,time_created as created,time_updated as updated,time_busy,time_idle from session_v2 order by time_updated desc limit 100;" 2>/dev/null || printf '[]')
+      sessions=$(sqlite3 -json "$db" "select agent,model as modelRaw,cost,tokens_input as input,tokens_output as output,tokens_reasoning as reasoning,tokens_cache_read as cacheRead,tokens_cache_write as cacheWrite,time_created as created,time_updated as updated,time_busy,time_idle from session_v2 order by time_updated desc limit 100;" 2>/dev/null || printf '[]')
       totals=$(sqlite3 -json "$db" "select coalesce(sum(tokens_input),0) as input,coalesce(sum(tokens_output),0) as output,coalesce(sum(tokens_reasoning),0) as reasoning,coalesce(sum(tokens_cache_read),0) as cacheRead,coalesce(sum(tokens_cache_write),0) as cacheWrite,coalesce(sum(cost),0) as cost from session_v2;" 2>/dev/null | jq -c '.[0] // {input:0,output:0,reasoning:0,cacheRead:0,cacheWrite:0,cost:0}')
       daily=$(sqlite3 -json "$db" "select strftime('%Y-%m-%d',time_created/1000,'unixepoch','localtime') as day,coalesce(sum(tokens_input+tokens_output+tokens_reasoning),0) as tokens,coalesce(sum(cost),0) as cost,count(*) as sessions from session_v2 group by day order by day desc limit 14;" 2>/dev/null || printf '[]')
     fi
@@ -134,9 +151,17 @@ face "Central de Gerenciamento de IA" {
         })),
         bridge: {
           link: ($snapshot.link // "unavailable"),
-          activity: ($snapshot.activity // []),
-          approvals: ($snapshot.approvals // []),
-          sessions: ($snapshot.sessions // []),
+          activity: [($snapshot.activity // [])[] | {
+            id: (.id // ""), session: (.session // ""), title: "Sessão",
+            agent: (.agent // ""), name: (.name // "ferramenta"),
+            status: (.status // "indisponível"), detail: "Detalhes ocultos",
+            time: (.time // 0)
+          }],
+          sessions: [($snapshot.sessions // [])[] | {
+            id: (.id // ""), title: "Sessão", agent: (.agent // ""),
+            model: (.model // ""), parentID: (.parentID // .parentId // null),
+            status: (.status // "idle"), updated: (.updated // 0)
+          }],
           sessionCount: ($snapshot.counts.sessions // ($snapshot.sessions | length) // 0),
           activeCount: ($snapshot.counts.active // 0)
         }
@@ -154,9 +179,8 @@ face "Central de Gerenciamento de IA" {
   let byModel = d.byModel ?? []
   let daily = d.daily ?? []
   let dailyByModel = d.dailyByModel ?? []
-  let snapshot = liveState ?? {}
   let bridge = d.bridge ?? {}
-  let realtime = directLive != null && directLive.ok == true ? directLive : snapshot.link != null ? snapshot : bridge
+  let realtime = directLive != null && directLive.ok == true ? directLive : bridge
   let bridgeSessions = realtime.sessions ?? []
   let activity = realtime.activity ?? []
   let installed = agents.installed ?? []
