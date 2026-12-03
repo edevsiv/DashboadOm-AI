@@ -175,7 +175,8 @@ face "Central de Gerenciamento de IA" {
   let selectedDaily = spendModel == "" ? daily : dailyByModel.filter(x => x.model == spendModel)
   let maxSelectedDayTokens = max(selectedDaily.map(x => num(x.tokens))) ?? 1
   let orchestrator = bridgeSessions.find(s => any(bridgeSessions, c => c.parentID == s.id)) ?? bridgeSessions[0]
-  let subagents = orchestrator == null ? [] : bridgeSessions.filter(s => s.parentID == orchestrator.id).take(8)
+  let subagents = orchestrator == null ? [] : bridgeSessions.filter(s => s.parentID == orchestrator.id).sortBy(s => -(s.updated ?? 0)).take(8)
+  let recentActivity = activity.sortBy(e => -(e.time ?? 0)).take(8)
 
   component Header(label, note = "") {
     Row {
@@ -424,7 +425,7 @@ face "Central de Gerenciamento de IA" {
               let rootRunning = orchestrator != null && any(active, s => s.id == orchestrator.id)
               if orchestrator {
                 rect(rootX, 18, rootW, 58, radius: 10 * corners, fill: alpha(accent, 0.18), stroke: rootRunning ? green : accent, width: rootRunning ? 3 : 1)
-                text(rootRunning ? "● ORQUESTRADOR" : "AGENTE PRINCIPAL", width / 2, 34, size: 9, align: center, color: rootRunning ? green : accent)
+                text(rootRunning ? "ORQUESTRADOR · ATIVO" : "AGENTE PRINCIPAL", width / 2, 34, size: 9, align: center, color: rootRunning ? green : accent)
                 text(sub(orchestrator.title ?? "sessão principal", 0, 28), width / 2, 57, size: 9, align: center, color: foreground)
               }
               for child, c in subagents {
@@ -434,19 +435,23 @@ face "Central de Gerenciamento de IA" {
                 let cy = 145 + floor(c / cols) * 78
                 let childRunning = any(active, s => s.id == child.id)
                 line(width / 2, 76, cx, cy - 15, stroke: childRunning ? alpha(green, 0.85) : alpha(magenta, 0.55), width: childRunning ? 2 : 1)
-                circle(cx, cy, 11, fill: alpha(childRunning ? green : magenta, 0.28), stroke: childRunning ? green : magenta, width: 2)
-                text(childRunning ? "●" : "·", cx, cy, size: 15, align: center, color: childRunning ? green : magenta)
-                text("SUBAGENT", cx, cy + 27, size: 8, align: center, color: childRunning ? green : magenta)
-                text(sub(child.agent ?? "agent", 0, 10), cx, cy + 42, size: 8, align: center, color: foreground)
+                rect(cx - childW / 2, cy - 28, childW, 56, radius: 7 * corners, fill: alpha(childRunning ? green : magenta, 0.12), stroke: childRunning ? green : magenta, width: childRunning ? 2 : 1)
+                text(childRunning ? "ATIVO" : "CONCLUÍDO", cx, cy - 12, size: 8, align: center, color: childRunning ? green : muted)
+                text("SUBAGENT · ${sub(child.agent ?? "agent", 0, 9)}", cx, cy + 7, size: 8, align: center, color: foreground)
+                text(sub(child.title ?? "sessão", 0, 17), cx, cy + 21, size: 7, align: center, color: muted)
               }
               let toolY = 300
-              text("EXECUÇÃO / FERRAMENTAS", width / 2, toolY - 25, size: 10, align: center, color: cyan)
-              for e, i in activity.take(8) {
-                let ex = 18 + i * max((width - 36) / max(len(activity.take(8)), 1), 30)
-                line(width / 2, 205, ex, toolY, stroke: alpha(cyan, 0.45), width: 1)
-                circle(ex, toolY, 10, fill: alpha(e.status == "running" ? green : cyan, 0.25), stroke: e.status == "running" ? green : cyan, width: e.status == "running" ? 2 : 1)
-                text(sub(e.name ?? "tool", 0, 8), ex, toolY + 25, size: 8, align: center, color: foreground)
-                text(e.status ?? "?", ex, toolY + 40, size: 7, align: center, color: muted)
+              text("EXECUÇÃO / FERRAMENTAS", width / 2, toolY - 45, size: 10, align: center, color: cyan)
+              for e, i in recentActivity {
+                let cols = min(len(recentActivity), 4)
+                let toolW = max((width - 36) / max(cols, 1) - 6, 62)
+                let ex = 12 + (i % cols) * (width - 24) / max(cols, 1) + toolW / 2
+                let ey = toolY + floor(i / cols) * 62
+                let toolRunning = e.status == "running"
+                line(width / 2, 205, ex, ey - 28, stroke: alpha(toolRunning ? green : cyan, 0.45), width: 1)
+                rect(ex - toolW / 2, ey - 28, toolW, 50, radius: 7 * corners, fill: alpha(toolRunning ? green : cyan, 0.12), stroke: toolRunning ? green : cyan, width: toolRunning ? 2 : 1)
+                text(sub(e.name ?? "tool", 0, 12), ex, ey - 10, size: 8, align: center, color: foreground)
+                text(e.status ?? "evento", ex, ey + 8, size: 7, align: center, color: toolRunning ? green : muted)
               }
               text("${len(active)} sessões ativas  ·  ${len(bridgeSessions)} sessões no grafo  ·  ${len(activity)} eventos", width / 2, height - 10, size: 9, align: center, color: accent)
             }
@@ -468,7 +473,7 @@ face "Central de Gerenciamento de IA" {
               for e, i in activity.take(10) {
                 let y = 30 + i * min((height - 60) / max(len(activity.take(10)), 1), 34)
                 let tint = i == networkSelection ? accent : e.status == "running" ? green : e.status == "error" ? red : cyan
-                circle(20, y, 7, fill: tint, stroke: background, width: 2)
+                rect(31, y - 16, width - 43, 32, radius: 6 * corners, fill: alpha(tint, 0.10), stroke: tint, width: i == networkSelection ? 2 : 1)
                 text("${e.status ?? 'event'}  ·  ${e.name ?? 'tool'}", 38, y - 5, size: 10, color: tint)
                 text(sub(e.detail ?? e.title ?? "sem detalhes", 0, 52), 38, y + 10, size: 8, color: muted)
               }
@@ -497,18 +502,20 @@ face "Central de Gerenciamento de IA" {
               onTap: networkSelection = (networkSelection + 1) % max(len(subagents), 1)
               if orchestrator {
                 let rx = width / 2
-                circle(rx, 45, 20, fill: alpha(accent, 0.28), stroke: accent, width: 2)
-                text("P", rx, 45, size: 12, align: center, color: accent)
-                text(sub(orchestrator.title ?? "sessão principal", 0, 24), rx, 75, size: 9, align: center, color: foreground)
+                let rootW = min(width * 0.62, 250)
+                rect(rx - rootW / 2, 20, rootW, 52, radius: 8 * corners, fill: alpha(accent, 0.16), stroke: accent, width: 2)
+                text("PRINCIPAL / ORQUESTRADOR", rx, 38, size: 9, align: center, color: accent)
+                text(sub(orchestrator.title ?? "sessão principal", 0, 24), rx, 57, size: 8, align: center, color: foreground)
                 for child, c in subagents {
                   let cols = min(len(subagents), 4)
-                  let cx = 18 + (c % cols) * (width - 36) / max(cols, 1)
+                  let childW = max((width - 36) / max(cols, 1) - 6, 62)
+                  let cx = 18 + (c % cols) * (width - 36) / max(cols, 1) + childW / 2
                   let cy = 155 + floor(c / cols) * 110
                   line(rx, 65, cx, cy - 20, stroke: alpha(magenta, 0.65), width: 1.5)
-                  circle(cx, cy, 16, fill: alpha(magenta, 0.25), stroke: magenta, width: 2)
-                  text("S", cx, cy, size: 11, align: center, color: magenta)
-                  text(sub(child.agent ?? "subagent", 0, 10), cx, cy + 30, size: 8, align: center, color: foreground)
-                  text(child.status == "running" ? "ativo" : "concluído", cx, cy + 45, size: 7, align: center, color: child.status == "running" ? green : muted)
+                  let childRunning = any(active, s => s.id == child.id)
+                  rect(cx - childW / 2, cy - 20, childW, 42, radius: 7 * corners, fill: alpha(childRunning ? green : magenta, 0.12), stroke: childRunning ? green : magenta, width: childRunning ? 2 : 1)
+                  text(sub(child.agent ?? "subagent", 0, 10), cx, cy - 5, size: 8, align: center, color: foreground)
+                  text(childRunning ? "ATIVO" : "CONCLUÍDO", cx, cy + 10, size: 7, align: center, color: childRunning ? green : muted)
                 }
               }
               if len(bridgeSessions) == 0 { text("nenhuma sessão para ramificar", width / 2, height / 2, size: 12, align: center, color: muted) }
