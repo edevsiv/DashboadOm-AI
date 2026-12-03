@@ -5,7 +5,7 @@
 1. Install the command dependencies:
 
    ```bash
-   pacman -S --needed jq sqlite python
+   pacman -S --needed jq sqlite python procps-ng btop
    ```
 
 2. Copy `ai-management-center.owl` directly into:
@@ -27,7 +27,7 @@ The launcher watches the directory and places a face with `page: -1` on the empt
 1. Instale as dependências:
 
    ```bash
-   pacman -S --needed jq sqlite python
+   pacman -S --needed jq sqlite python procps-ng btop
    ```
 
 2. Copie `ai-management-center.owl` diretamente para:
