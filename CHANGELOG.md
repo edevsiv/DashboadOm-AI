@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.3
+
+- Restore RAM telemetry from Linux `/proc/meminfo`, and bind overview system cards to live Linux memory/storage/core data so system charts can populate.
+- Add an independent, default-off Android battery consent. Explain collected fields and exclusions before acceptance; gate the read-only `omalauncher battery` command behind both the consent and master switch.
+- Clarify unavailable Android network/GPU readings rather than showing empty charts as if collection were authorized; document Android permission setup and OWL source-gating limitations.
+- Version increases from 2.4.2; no downgrade.
+
 ## 2.4.2
 
 - Clear in-memory Linux metric histories immediately when system consent is revoked or the master switch is turned off.

@@ -6,7 +6,7 @@
 
 ## Resultado
 
-As leituras locais e chamadas externas que contêm dados privados agora começam desativadas. O usuário autoriza cada categoria em Configurações; cada provedor externo também exige consentimento separado e sua própria chave. O botão liga/desliga da tela inicial pausa todas as fontes e preserva as autorizações individuais. O build padrão não consulta o banco OpenCode, o serviço local, processos, métricas Linux, APIs Android, agentes instalados, provedores ou câmbio.
+As leituras locais e chamadas externas que contêm dados privados começam desativadas. O usuário autoriza cada categoria em Configurações; cada provedor externo também exige consentimento separado e sua própria chave. O botão liga/desliga da tela inicial pausa todas as fontes e preserva as autorizações individuais. O estado padrão não consulta OpenCode, processos, métricas Linux, bateria Android, agentes instalados, provedores ou câmbio.
 
 **Estado da árvore auditada:** controles locais atualizados, capturas sem telemetria e blobs antigos de captura removidos dos commits alcançáveis de `main`. `owl-check` compila ligado/desligado. A limpeza não alcança forks/clones/caches externos. Não é certificação do runtime Omalauncher, Android, OpenCode, provedores ou dispositivo.
 
@@ -26,7 +26,7 @@ O widget iniciava leitura da API e SQLite do OpenCode, snapshot da ponte, sistem
 
 `android.agents`, `android.system`, `android.device`, `android.battery` e `android.network` eram declarações de fonte sempre ativas. A linguagem OWL não permite envolvê-las em uma expressão condicional; esconder seus resultados na interface não impediria a leitura.
 
-**Correção:** removi essas fontes do build de privacidade. O catálogo de agentes instalados e as informações Android de dispositivo/bateria/rede não são coletados. A aba Agentes informa essa limitação; não exibe strings de comando nem oferece execução de agentes.
+**Mitigação original:** removi as declarações nativas, que não podem ser condicionadas por consentimento OWL. A versão 2.4.3 adiciona somente a bateria via comando CLI `omalauncher battery`, condicionado por `consentAndroidBattery` e pelo botão mestre; não declara `android.*`. Outras fontes Android de dispositivo/sistema/rede continuam sem coleta. Configurações explica todos os campos antes de mostrar o botão de aceite.
 
 ### A-03 — Telemetria Linux e nomes de processos sem consentimento
 
@@ -106,14 +106,26 @@ Comandos dinâmicos desligados retornavam `null`, podendo manter o último resul
 
 **Limite do runtime:** as fontes HTTP remotas usam `http(null)`, que, pela especificação OWL, mantém a última resposta em memória. O widget mascara esses valores e interrompe novas requisições, mas não pode zerar fisicamente o cache HTTP sem uma mudança no runtime Omalauncher. Esse resto fica restrito às respostas de câmbio/provedores que o usuário optou por consultar e permanece até nova resposta autorizada ou reinício do widget/launcher.
 
+### A-12 — Métricas do sistema desconectadas de fontes reais
+
+**Severidade: Média (funcionalidade/telemetria) — Corrigido parcialmente com limites documentados**
+
+RAM, bateria e rede ainda estavam associadas a objetos/valores vazios após a remoção das fontes Android. Assim, habilitar o consentimento Linux não podia preencher essas métricas; o cartão de GPU também depende de um nó sysfs que pode não estar exposto no proot.
+
+**Correção:** RAM agora usa `/proc/meminfo` sob `consentSystem`; os cards de visão geral usam memória, armazenamento e contagem de núcleos derivados das fontes Linux; bateria usa `omalauncher battery`, gated por consentimento Android próprio (inicialmente falso) e `dashboardEnabled`. O cartão de rede declara que os dados não são coletados, em vez de mostrar um gráfico vazio como se estivesse autorizado.
+
+**Consentimento Android:** a tela de Configurações explica antes do aceite que serão lidos nível, estado/carregamento, temperatura, tensão, saúde, tipo de conexão, tecnologia e ciclos da bateria; informa os dados excluídos, que o resultado fica local/não persistido, e instrui liberar o acesso de bateria do Omalauncher nas configurações Android. Não coletamos localização, contatos, mensagens, notificações, apps ou tráfego de rede.
+
+**Limite OWL:** fontes nativas `android.*` não podem ser condicionadas a estado do widget e não foram declaradas. A única coleta Android implementada usa a CLI local de bateria com gate efetivo; contadores Android de rede não são oferecidos pois a CLI não tem uma fonte equivalente consent-gated.
+
 ## Reauditoria após as correções
 
 Foi feita nova leitura de todas as declarações `source`, estados `secret`/`persist`, comandos, URLs, usos dos resultados na UI e telas de Settings. A revisão confirma:
 
-- Nenhuma declaração `android.*` permanece no widget.
+- Nenhuma declaração nativa `android.*` permanece no widget; a única fonte Android é o comando local `omalauncher battery`, gated por autorização própria e pelo botão mestre.
 - OpenCode, Linux, câmbio e cada provedor dependem de controles de consentimento explícitos, com estado inicial falso.
 - O controle mestre da tela inicial pausa também fontes já autorizadas e preserva as escolhas individuais para retomada explícita.
-- O estado padrão não executa comandos privados nem faz solicitações HTTP de provedor/câmbio.
+- O estado padrão não executa comandos privados nem faz solicitações HTTP de provedor/câmbio. A bateria Android também fica desligada até consentimento próprio; ao revogar, a fonte retorna JSON vazio.
 - Revogar consentimento substitui imediatamente resultados de comandos locais por saídas vazias e apaga arrays não persistentes de métricas; valores HTTP em cache são mascarados, mas não podem ser apagados pelo OWL atual (A-11).
 - SQL é fixo, somente leitura e limitado a 30 dias; a API não busca sessões concluídas.
 - A URL autenticada local exige IP loopback literal; redirects/proxies são bloqueados e respostas limitadas.
@@ -123,7 +135,7 @@ Foi feita nova leitura de todas as declarações `source`, estados `secret`/`per
 
 ## Verificações executadas
 
-- `owl-check ai-management-center.owl`: compilação e prévia concluídas com todas as permissões desligadas.
+- `owl-check ai-management-center.owl`: compilação/prévia com permissões padrão desligadas; também validada uma variante temporária consentida para confirmar valores de RAM, armazenamento, CPU e bateria, sem alterar estado persistente do widget instalado.
 - `owl-check` concluiu nos estados ligado e desligado; `owl-send` alternou o controle mestre sem alterar o arquivo do widget.
 - Capturas dos seis separadores, modos da Rede, detalhes do Sistema e estado desligado geradas em cópias temporárias com permissões falsas; estado/capturas de usuário ativo não foram lidos.
 - `git diff --check` executado durante a revisão.
@@ -131,7 +143,7 @@ Foi feita nova leitura de todas as declarações `source`, estados `secret`/`per
 - Pull request da loja aberto: [#742](https://github.com/SimonSchubert/omarchy-widgets/pull/742), descrição informada abaixo.
 - Inspeção estática de fontes Android, consultas SQLite, comandos, hosts, controles de consentimento e caminhos de renderização após revogação.
 
-Não habilitei as permissões para testar fontes reais, não inseri chaves e não fiz testes de exploração ou servidor HTTP falso; isso evitaria ler/transmitir dados privados nesta auditoria. Portanto, a operação de cada fonte após opt-in foi revisada estaticamente, não validada por teste dinâmico.
+Não habilitei permissões persistentes no widget nem inseri chaves. A variante temporária de teste consultou apenas as métricas Linux e `omalauncher battery` disponíveis nesta instalação para verificar o fluxo de gráficos; nenhum dado foi enviado remotamente ou incluído em capturas commitadas. Não fiz testes de exploração ou servidor HTTP falso.
 
 ## Riscos residuais e limitações
 
@@ -141,9 +153,10 @@ Não habilitei as permissões para testar fontes reais, não inseri chaves e nã
 4. **Cofre de segredos/runtime:** proteção em repouso das chaves depende da implementação e do dispositivo Omalauncher; o widget não controla essa camada.
 5. **Fonte/uso real:** quando opt-in, métricas de processo, sessões, custos e dados de provedor são exibidos localmente na tela. Pessoas com acesso ao dispositivo podem observá-los.
 6. **Loja:** esta auditoria é estática e limitada ao widget. Não substitui a revisão automatizada/manual da loja, auditoria do runtime/dependências, verificação da proteção de segredos nem revisão de permissões no Android.
+7. **Fontes Android nativas OWL:** não podem ser pausadas por estado do widget; por isso não são declaradas. A fonte CLI da bateria é gateável, mas depende do acesso do Omalauncher configurado no Android; quando indisponível, a leitura falha e o cartão fica sem valor.
 
 O verificador local da loja (`owl.jar review`) compila/lista o face, mas acusa duas expressões `cmd(...)` dinâmicas como erros de construção segura e alerta sobre intervalos de polling. Esses comandos usam scripts constantes e condições explícitas de consentimento, sem texto de usuário interpolado; o PR #742 informa o resultado e aguarda revisão humana dos mantenedores antes de merge.
 
 ## Conclusão
 
-O conteúdo atual está em modo de privacidade por padrão: nenhum dado local ou externo é consultado sem autorização correspondente. As capturas antigas foram retiradas do histórico alcançável da branch principal e resultados de comandos locais são invalidados na revogação. Não há afirmação de risco zero: cache HTTP conforme A-11, cópias externas e riscos do runtime/dispositivo permanecem explícitos.
+O conteúdo atual está em modo de privacidade por padrão: nenhum dado local ou externo é consultado sem autorização correspondente. A coleta opcional da bateria é apresentada por campo antes do aceite e é gateada pelo consentimento e pelo botão mestre. As capturas antigas foram retiradas do histórico alcançável da branch principal e resultados de comandos locais são invalidados na revogação. Não há afirmação de risco zero: cache HTTP conforme A-11, cópias externas e riscos do runtime/dispositivo permanecem explícitos.
