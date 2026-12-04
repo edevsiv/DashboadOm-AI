@@ -9,6 +9,7 @@ An interactive Omalauncher face for monitoring local AI agents, sessions, models
 - OpenCode API, local bridge and SQLite access are disabled by default and require explicit opt-in in Settings; only active sessions and required ancestors are fetched live.
 - Session, model, token, cache and recorded-cost aggregates are limited to the last 30 days and are read-only.
 - Responsive overview cards with contextual details.
+- A home-screen on/off button pauses every data source without changing saved consent choices.
 - Model selection with token breakdown, cache metrics, provider, agents and dates.
 - Live agent workflow showing the coordinator, task orchestration, active agents/subagents, each agent's model, and recent tool activity.
 - Execution trace ordered by tool timestamps and a task tree; completed sessions are omitted except for coordinator context, and stale bridge snapshots are ignored.

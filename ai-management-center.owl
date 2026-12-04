@@ -4,7 +4,7 @@ face "Central de Gerenciamento de IA" {
   meta {
     owl: 27
     description: "Dashboard IA com fontes locais e externas desativadas até autorização individual nas configurações"
-    version: "2.2.0"
+    version: "2.3.0"
     license: "MIT"
     category: "productivity"
   }
@@ -12,6 +12,7 @@ face "Central de Gerenciamento de IA" {
   requires { pacman: ["bash", "coreutils", "gawk", "jq", "sqlite", "python", "procps-ng"] }
 
   source now = clock every 1s
+  state dashboardEnabled = true persist
   state consentOpenCode = false persist
   state consentSystem = false persist
   state consentExchange = false persist
@@ -19,21 +20,21 @@ face "Central de Gerenciamento de IA" {
   state consentAnthropic = false persist
   state consentOpenRouter = false persist
 
-  source utcRange = cmd(consentAnthropic && anthropicKey != null ? "python3 -c 'from datetime import datetime,timezone,timedelta; n=datetime.now(timezone.utc); print((n-timedelta(days=30)).strftime(\"%Y-%m-%dT%H:%M:%SZ\")); print(n.strftime(\"%Y-%m-%dT%H:%M:%SZ\"))'" : null) every 1h optional
-  source fx = http(consentExchange ? "https://api.frankfurter.dev/v1/latest?base=USD&symbols=BRL,EUR" : null) every 24h json
-  source openrouterKeyInfo = http(consentOpenRouter && openrouterKey != null ? "https://openrouter.ai/api/v1/key" : null, {Authorization: "Bearer ${openrouterKey}"}) every 15m json status timeout 15s
-  source openaiUsage = http(consentOpenAI && openaiKey != null ? "https://api.openai.com/v1/organization/usage/completions?start_time=${int(floor(now) - 2592000)}&bucket_width=1d&group_by%5B%5D=model&limit=31" : null, {Authorization: "Bearer ${openaiKey}"}) every 1h json status timeout 20s
-  source openaiCosts = http(consentOpenAI && openaiKey != null ? "https://api.openai.com/v1/organization/costs?start_time=${int(floor(now) - 2592000)}&bucket_width=1d&group_by%5B%5D=line_item&limit=31" : null, {Authorization: "Bearer ${openaiKey}"}) every 1h json status timeout 20s
-  source anthropicUsage = http(consentAnthropic && anthropicKey != null ? "https://api.anthropic.com/v1/organizations/analytics/usage?starting_at=${enc(words(utcRange ?? "")[0])}&ending_at=${enc(words(utcRange ?? "")[1])}&group_by%5B%5D=model&limit=1000" : null, {"x-api-key": "${anthropicKey}", "anthropic-version": "2026-10-21", "anthropic-beta": "analytics-usage-cost-2026-08-24"}) every 1h json status timeout 20s
-  source anthropicCosts = http(consentAnthropic && anthropicKey != null ? "https://api.anthropic.com/v1/organizations/analytics/cost?starting_at=${enc(words(utcRange ?? "")[0])}&ending_at=${enc(words(utcRange ?? "")[1])}&group_by%5B%5D=model&limit=1000" : null, {"x-api-key": "${anthropicKey}", "anthropic-version": "2026-10-21", "anthropic-beta": "analytics-usage-cost-2026-08-24"}) every 1h json status timeout 20s
-  source cpuTicks = cmd(consentSystem ? "awk '/^cpu /{b=$2+$3+$4+$6+$7+$8; print b, b+$5; exit}' /proc/stat" : null) every 2s optional
-  source coreTicks = cmd(consentSystem ? "awk '/^cpu[0-9]+ /{id=$1; sub(/^cpu/,\"\",id); b=$2+$3+$4+$6+$7+$8; t=b+$5; printf \"%s %s %s\\n\",id,b,t}' /proc/stat" : null) every 2s optional
-  source processes = cmd(consentSystem ? "ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-pcpu | awk '$5 != \"ps\" && $5 != \"head\" && $5 != \"timeout\" && $5 != \"awk\"' | head -8" : null) every 2s optional
-  source memoryProcesses = cmd(consentSystem ? "ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-rss | awk '$5 != \"ps\" && $5 != \"head\" && $5 != \"timeout\" && $5 != \"awk\"' | head -8" : null) every 2s optional
-  source diskInfo = cmd(consentSystem ? "df -B1 --output=used,avail,pcent / | tail -1" : null) every 2s optional
-  source diskBreakdown = cmd(consentSystem ? "used=$(df -B1 --output=used / | tail -1); du -x -B1 --max-depth=1 /usr /var /root 2>/dev/null | awk -v used=\"$used\" '{s[$2]=$1} END {apps=s[\"/usr\"]+0; cache=(s[\"/var/cache\"]+s[\"/root/.cache\"]); linuxData=s[\"/var\"]-s[\"/var/cache\"]+0; userData=s[\"/root\"]-s[\"/root/.cache\"]+0; other=used-apps-cache-linuxData-userData; if (other<0) other=0; printf \"apps|%.0f\\ncache|%.0f\\nlinux|%.0f\\nuser|%.0f\\nother|%.0f\\n\",apps,cache,linuxData,userData,other}'" : null) every 1h timeout 30s optional
-  source swapInfo = cmd(consentSystem ? "awk '/^SwapTotal:/{t=$2} /^SwapFree:/{f=$2} END{print 0,0,t*1024,(t-f)*1024}' /proc/meminfo" : null) every 2s optional
-  source gpuInfo = cmd(consentSystem ? "for f in /sys/class/kgsl/kgsl-3d0/gpubusy /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage /sys/class/devfreq/*gpu*/load; do [ -r \"$f\" ] || continue; v=$(cat \"$f\" 2>/dev/null); case \"$f\" in */gpubusy) printf 'ticks %s\\n' \"$v\";; *) printf 'percent %s\\n' \"$v\";; esac; exit; done" : null) every 2s optional
+  source utcRange = cmd(dashboardEnabled && consentAnthropic && anthropicKey != null ? "python3 -c 'from datetime import datetime,timezone,timedelta; n=datetime.now(timezone.utc); print((n-timedelta(days=30)).strftime(\"%Y-%m-%dT%H:%M:%SZ\")); print(n.strftime(\"%Y-%m-%dT%H:%M:%SZ\"))'" : null) every 1h optional
+  source fx = http(dashboardEnabled && consentExchange ? "https://api.frankfurter.dev/v1/latest?base=USD&symbols=BRL,EUR" : null) every 24h json
+  source openrouterKeyInfo = http(dashboardEnabled && consentOpenRouter && openrouterKey != null ? "https://openrouter.ai/api/v1/key" : null, {Authorization: "Bearer ${openrouterKey}"}) every 15m json status timeout 15s
+  source openaiUsage = http(dashboardEnabled && consentOpenAI && openaiKey != null ? "https://api.openai.com/v1/organization/usage/completions?start_time=${int(floor(now) - 2592000)}&bucket_width=1d&group_by%5B%5D=model&limit=31" : null, {Authorization: "Bearer ${openaiKey}"}) every 1h json status timeout 20s
+  source openaiCosts = http(dashboardEnabled && consentOpenAI && openaiKey != null ? "https://api.openai.com/v1/organization/costs?start_time=${int(floor(now) - 2592000)}&bucket_width=1d&group_by%5B%5D=line_item&limit=31" : null, {Authorization: "Bearer ${openaiKey}"}) every 1h json status timeout 20s
+  source anthropicUsage = http(dashboardEnabled && consentAnthropic && anthropicKey != null ? "https://api.anthropic.com/v1/organizations/analytics/usage?starting_at=${enc(words(utcRange ?? "")[0])}&ending_at=${enc(words(utcRange ?? "")[1])}&group_by%5B%5D=model&limit=1000" : null, {"x-api-key": "${anthropicKey}", "anthropic-version": "2026-10-21", "anthropic-beta": "analytics-usage-cost-2026-08-24"}) every 1h json status timeout 20s
+  source anthropicCosts = http(dashboardEnabled && consentAnthropic && anthropicKey != null ? "https://api.anthropic.com/v1/organizations/analytics/cost?starting_at=${enc(words(utcRange ?? "")[0])}&ending_at=${enc(words(utcRange ?? "")[1])}&group_by%5B%5D=model&limit=1000" : null, {"x-api-key": "${anthropicKey}", "anthropic-version": "2026-10-21", "anthropic-beta": "analytics-usage-cost-2026-08-24"}) every 1h json status timeout 20s
+  source cpuTicks = cmd(dashboardEnabled && consentSystem ? "awk '/^cpu /{b=$2+$3+$4+$6+$7+$8; print b, b+$5; exit}' /proc/stat" : null) every 2s optional
+  source coreTicks = cmd(dashboardEnabled && consentSystem ? "awk '/^cpu[0-9]+ /{id=$1; sub(/^cpu/,\"\",id); b=$2+$3+$4+$6+$7+$8; t=b+$5; printf \"%s %s %s\\n\",id,b,t}' /proc/stat" : null) every 2s optional
+  source processes = cmd(dashboardEnabled && consentSystem ? "ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-pcpu | awk '$5 != \"ps\" && $5 != \"head\" && $5 != \"timeout\" && $5 != \"awk\"' | head -8" : null) every 2s optional
+  source memoryProcesses = cmd(dashboardEnabled && consentSystem ? "ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-rss | awk '$5 != \"ps\" && $5 != \"head\" && $5 != \"timeout\" && $5 != \"awk\"' | head -8" : null) every 2s optional
+  source diskInfo = cmd(dashboardEnabled && consentSystem ? "df -B1 --output=used,avail,pcent / | tail -1" : null) every 2s optional
+  source diskBreakdown = cmd(dashboardEnabled && consentSystem ? "used=$(df -B1 --output=used / | tail -1); du -x -B1 --max-depth=1 /usr /var /root 2>/dev/null | awk -v used=\"$used\" '{s[$2]=$1} END {apps=s[\"/usr\"]+0; cache=(s[\"/var/cache\"]+s[\"/root/.cache\"]); linuxData=s[\"/var\"]-s[\"/var/cache\"]+0; userData=s[\"/root\"]-s[\"/root/.cache\"]+0; other=used-apps-cache-linuxData-userData; if (other<0) other=0; printf \"apps|%.0f\\ncache|%.0f\\nlinux|%.0f\\nuser|%.0f\\nother|%.0f\\n\",apps,cache,linuxData,userData,other}'" : null) every 1h timeout 30s optional
+  source swapInfo = cmd(dashboardEnabled && consentSystem ? "awk '/^SwapTotal:/{t=$2} /^SwapFree:/{f=$2} END{print 0,0,t*1024,(t-f)*1024}' /proc/meminfo" : null) every 2s optional
+  source gpuInfo = cmd(dashboardEnabled && consentSystem ? "for f in /sys/class/kgsl/kgsl-3d0/gpubusy /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage /sys/class/devfreq/*gpu*/load; do [ -r \"$f\" ] || continue; v=$(cat \"$f\" 2>/dev/null); case \"$f\" in */gpubusy) printf 'ticks %s\\n' \"$v\";; *) printf 'percent %s\\n' \"$v\";; esac; exit; done" : null) every 2s optional
   state refreshSeconds = 10 persist
   state energySaver = true persist
   state hibernating = false
@@ -190,12 +191,12 @@ face "Central de Gerenciamento de IA" {
         print(json.dumps({'ok': False, 'source': 'opencode-api', 'error': type(error).__name__}))
     PY
   """
-  source live2 = cmd(consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 2 ? liveQuery : null) every 2s json timeout 10s optional
-  source live5 = cmd(consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 5 ? liveQuery : null) every 5s json timeout 10s optional
-  source live10 = cmd(consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 10 ? liveQuery : null) every 10s json timeout 10s optional
-  source live30 = cmd(consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 30 ? liveQuery : null) every 30s json timeout 10s optional
-  source live60 = cmd(consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 60 ? liveQuery : null) every 60s json timeout 10s optional
-  source sleepLive = cmd(consentOpenCode && energySaver && hibernating ? liveQuery : null) every 30s json timeout 10s optional
+  source live2 = cmd(dashboardEnabled && consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 2 ? liveQuery : null) every 2s json timeout 10s optional
+  source live5 = cmd(dashboardEnabled && consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 5 ? liveQuery : null) every 5s json timeout 10s optional
+  source live10 = cmd(dashboardEnabled && consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 10 ? liveQuery : null) every 10s json timeout 10s optional
+  source live30 = cmd(dashboardEnabled && consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 30 ? liveQuery : null) every 30s json timeout 10s optional
+  source live60 = cmd(dashboardEnabled && consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 60 ? liveQuery : null) every 60s json timeout 10s optional
+  source sleepLive = cmd(dashboardEnabled && consentOpenCode && energySaver && hibernating ? liveQuery : null) every 30s json timeout 10s optional
   let scheduledLive = refreshSeconds == 2 ? live2 : refreshSeconds == 5 ? live5 : refreshSeconds == 10 ? live10 : refreshSeconds == 30 ? live30 : live60
   let directLive = energySaver && hibernating ? sleepLive : scheduledLive
   on directLive {
@@ -205,7 +206,7 @@ face "Central de Gerenciamento de IA" {
     }
   }
 
-  source telemetry = cmd(consentOpenCode && (!energySaver || !hibernating) ? """
+  source telemetry = cmd(dashboardEnabled && consentOpenCode && (!energySaver || !hibernating) ? """
     db="$HOME/.local/share/opencode/opencode.db"
     state="$HOME/.cache/ai-agent-center/state.json"
     sessions='[]'
@@ -272,7 +273,7 @@ face "Central de Gerenciamento de IA" {
   state overviewFocus = "resumo" persist
   state systemDetail = ""
 
-  let d = consentOpenCode ? (telemetry ?? {}) : {}
+  let d = dashboardEnabled && consentOpenCode ? (telemetry ?? {}) : {}
   let dbSessions = d.sessions ?? []
   let byModel = d.byModel ?? []
   let daily = d.daily ?? []
@@ -280,7 +281,7 @@ face "Central de Gerenciamento de IA" {
   let chartModels = unique(dailyByModel.map(x => x.model))
   let bridge = d.bridge ?? {}
   let bridgeFresh = num(bridge.updated ?? 0) > 0 && now - num(bridge.updated) <= 30
-  let realtime = consentOpenCode && directLive != null && directLive.ok == true ? directLive : consentOpenCode && bridgeFresh ? bridge : {}
+  let realtime = dashboardEnabled && consentOpenCode && directLive != null && directLive.ok == true ? directLive : dashboardEnabled && consentOpenCode && bridgeFresh ? bridge : {}
   let bridgeSessions = realtime.sessions ?? []
   let activity = realtime.activity ?? []
   let installed = []
@@ -292,8 +293,8 @@ face "Central de Gerenciamento de IA" {
   let totalReasoning = num(d.totals.reasoning ?? 0)
   let totalTokens = totalInput + totalOutput + totalReasoning
   let totalCost = num(d.totals.cost ?? 0)
-  let live = consentOpenCode && (directLive != null && directLive.ok == true || bridgeFresh && realtime.link == "live")
-  let exchangeRate = currency == "USD" ? 1 : consentExchange ? num(fx.rates[currency] ?? 0) : 0
+  let live = dashboardEnabled && consentOpenCode && (directLive != null && directLive.ok == true || bridgeFresh && realtime.link == "live")
+  let exchangeRate = currency == "USD" ? 1 : dashboardEnabled && consentExchange ? num(fx.rates[currency] ?? 0) : 0
   let costMultiplier = exchangeRate
   let shownCost = totalCost * costMultiplier
   let shownCurrency = currency
@@ -351,17 +352,17 @@ face "Central de Gerenciamento de IA" {
   let visibleHardwareHistory = consentSystem ? hardwareHistory : []
   let hardwareTint = hardwareEffort == null ? muted : hardwareEffort >= 80 ? red : hardwareEffort >= 60 ? yellow : hardwareEffort >= 35 ? accent : green
   let selectedModel = spendModel == "" ? null : find(byModel, x => x.model == spendModel)
-  let openaiUsageRows = consentOpenAI ? flatten((openaiUsage.data ?? []).map(b => (b.results ?? []).map(r => {model: r.model, input: num(r.input_tokens) ?? 0, output: num(r.output_tokens) ?? 0, requests: num(r.num_model_requests) ?? 0}))) : []
-  let openaiCostRows = consentOpenAI ? flatten((openaiCosts.data ?? []).map(b => (b.results ?? []).map(r => {model: r.model, cost: num(r.amount.value) ?? 0, currency: r.amount.currency ?? "usd"}))) : []
-  let anthropicUsageRows = consentAnthropic ? (anthropicUsage.data ?? []).map(r => {model: r.group.model, input: (num(r.usage.uncached_input_tokens) ?? 0) + (num(r.usage.cache_creation.ephemeral_1h_input_tokens) ?? 0) + (num(r.usage.cache_creation.ephemeral_5m_input_tokens) ?? 0), cached: num(r.usage.cache_read_input_tokens) ?? 0, output: num(r.usage.output_tokens) ?? 0, requests: num(r.usage.requests) ?? 0}) : []
-  let anthropicCostRows = consentAnthropic ? (anthropicCosts.data ?? []).map(r => {model: r.group.model, cost: (num(r.cost.amount) ?? 0) / 100, currency: r.cost.currency ?? "USD"}) : []
+  let openaiUsageRows = dashboardEnabled && consentOpenAI ? flatten((openaiUsage.data ?? []).map(b => (b.results ?? []).map(r => {model: r.model, input: num(r.input_tokens) ?? 0, output: num(r.output_tokens) ?? 0, requests: num(r.num_model_requests) ?? 0}))) : []
+  let openaiCostRows = dashboardEnabled && consentOpenAI ? flatten((openaiCosts.data ?? []).map(b => (b.results ?? []).map(r => {model: r.model, cost: num(r.amount.value) ?? 0, currency: r.amount.currency ?? "usd"}))) : []
+  let anthropicUsageRows = dashboardEnabled && consentAnthropic ? (anthropicUsage.data ?? []).map(r => {model: r.group.model, input: (num(r.usage.uncached_input_tokens) ?? 0) + (num(r.usage.cache_creation.ephemeral_1h_input_tokens) ?? 0) + (num(r.usage.cache_creation.ephemeral_5m_input_tokens) ?? 0), cached: num(r.usage.cache_read_input_tokens) ?? 0, output: num(r.usage.output_tokens) ?? 0, requests: num(r.usage.requests) ?? 0}) : []
+  let anthropicCostRows = dashboardEnabled && consentAnthropic ? (anthropicCosts.data ?? []).map(r => {model: r.group.model, cost: (num(r.cost.amount) ?? 0) / 100, currency: r.cost.currency ?? "USD"}) : []
   let selectedOpenAIUsage = selectedModel == null ? [] : openaiUsageRows.filter(x => x.model == selectedModel.model)
   let selectedOpenAICost = selectedModel == null ? [] : openaiCostRows.filter(x => x.model == selectedModel.model)
   let selectedAnthropicUsage = selectedModel == null ? [] : anthropicUsageRows.filter(x => x.model == selectedModel.model)
   let selectedAnthropicCost = selectedModel == null ? [] : anthropicCostRows.filter(x => x.model == selectedModel.model)
   let openaiModelNames = unique(openaiUsageRows.map(x => x.model).filter(x => x != null && x != ""))
   let anthropicModelNames = unique(anthropicUsageRows.map(x => x.model).filter(x => x != null && x != ""))
-  let openrouterRemaining = consentOpenRouter && openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? (openrouterKeyInfo.out.data.effective_budget != null ? num(openrouterKeyInfo.out.data.effective_budget.remaining_usd) : num(openrouterKeyInfo.out.data.limit_remaining)) : null
+  let openrouterRemaining = dashboardEnabled && consentOpenRouter && openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? (openrouterKeyInfo.out.data.effective_budget != null ? num(openrouterKeyInfo.out.data.effective_budget.remaining_usd) : num(openrouterKeyInfo.out.data.limit_remaining)) : null
   let maxDayTokens = max(daily.map(x => num(x.tokens))) ?? 1
   let selectedDailyBase = daily.take(7).reverse()
   let selectedDaily = spendModel == "" ? selectedDailyBase : selectedDailyBase.map(day => merge(day, {tokens: sum(dailyByModel.filter(x => x.day == day.day && x.model == spendModel).map(x => num(x.tokens))) ?? 0}))
@@ -440,12 +441,14 @@ face "Central de Gerenciamento de IA" {
         weight: 1
         gap: 2
         Text { text: isEnglish ? "AI DASHBOARD" : "DASHBOARD IA"; style: title; color: accent; maxLines: 1 }
-        Text { text: "${live ? (isEnglish ? '● connected' : '● sistema conectado') : (isEnglish ? '○ data access disabled or unavailable' : '○ acesso a dados desligado ou indisponível')}  ·  ${safeSys.theme ?? (isEnglish ? 'system theme' : 'tema do sistema')}"; style: small; color: live ? green : muted; maxLines: 1 }
+        Text { text: dashboardEnabled ? (live ? (isEnglish ? '● connected' : '● sistema conectado') : (isEnglish ? '○ data access disabled or unavailable' : '○ acesso a dados desligado ou indisponível')) : (isEnglish ? 'Dashboard paused' : 'Dashboard desligado'); style: small; color: dashboardEnabled && live ? green : muted; maxLines: 1 }
       }
       Column { align: end; gap: 1; Text { text: fmtTime(now, "HH:mm"); style: label; color: foreground }; Text { text: "${energySaver && hibernating ? 'hibernando' : 'atualiza ' + refreshSeconds + 's'}"; style: small; color: energySaver && hibernating ? yellow : muted } }
+      Button { text: dashboardEnabled ? (isEnglish ? "Turn off" : "Desligar") : (isEnglish ? "Turn on" : "Ligar"); color: dashboardEnabled ? yellow : green; onTap: { dashboardEnabled = !dashboardEnabled; hibernating = false } }
       Text { text: "⚙"; style: title; color: accent; padding: [8, 8]; onTap: { screenView = "settings"; screen() } }
     }
 
+    if dashboardEnabled {
     Row {
       fill: width
       gap: 4
@@ -978,6 +981,13 @@ face "Central de Gerenciamento de IA" {
           }
         }
         Text { text: consentSystem ? (isEnglish ? "Linux system/process telemetry allowed; Android device sources are not collected." : "Telemetria Linux autorizada; fontes Android não são coletadas.") : (isEnglish ? "Linux telemetry is off; Android device sources are not collected." : "Telemetria Linux desligada; fontes Android não são coletadas."); style: small; color: muted; maxLines: 2 }
+      }
+    }
+    } else {
+      Column { fill: true; align: center; justify: center; gap: 10; padding: 16
+        Text { text: isEnglish ? "Dashboard is off" : "Dashboard desligado"; style: title; color: muted; align: center }
+        Text { text: isEnglish ? "Local and external data collection is paused. Your consent settings are preserved." : "A coleta de dados locais e externos está pausada. Suas permissões continuam salvas."; style: small; color: muted; align: center; maxLines: 3 }
+        Button { text: isEnglish ? "Turn dashboard on" : "Ligar dashboard"; color: green; onTap: { dashboardEnabled = true; hibernating = false } }
       }
     }
     Spacer { height: screenInset }

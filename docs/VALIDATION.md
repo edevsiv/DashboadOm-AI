@@ -21,6 +21,8 @@ Face states rendered with `owl-check`:
 
 The face compiles with `owl-check` while all permissions are off; this also checks that local data commands remain inactive in the default state. Source conditions and consent/revocation masking were reviewed statically. No consent was enabled for this audit's preview captures.
 
+The master switch was toggled off and on with `owl-send`; `owl-check` compiled in both states. The off state preserves individual permissions but gates all local and remote sources and displays the re-enable button.
+
 Settings and token-history overlays use OWL `screen {}` and `screen()`. Their controls are itemized above, but are not generated as images: `owl-check` does not invoke the interactive overlay action. Provider/network integrations and opted-in local data reads were not dynamically exercised to avoid accessing or transmitting private user data.
 
 As capturas publicadas usam o estado padrão de privacidade (todas as permissões desligadas):
@@ -39,5 +41,7 @@ Estados da face renderizados com `owl-check`:
 - Detalhes de Sistema: memória, CPU/núcleos e processos, swap, armazenamento, rede, bateria e lista de processos
 
 A face compila com `owl-check` com todas as permissões desligadas; isso também verifica que comandos de dados locais permanecem inativos no estado padrão. Condições das fontes e mascaramento após revogação foram revisados estaticamente. Nenhuma permissão foi ativada para gerar as capturas desta auditoria.
+
+O controle mestre foi alternado para desligado e ligado com `owl-send`; `owl-check` compilou nos dois estados. Desligado, preserva permissões individuais, bloqueia todas as fontes locais/remotas e exibe o botão para ligar novamente.
 
 Configurações e histórico de tokens usam `screen {}` e `screen()`. Seus controles estão listados acima, mas não são gerados como imagens: `owl-check` não aciona a abertura interativa da sobreposição. Integrações de provedor/rede e leituras locais após consentimento não foram exercitadas dinamicamente para evitar acessar ou transmitir dados privados do usuário.

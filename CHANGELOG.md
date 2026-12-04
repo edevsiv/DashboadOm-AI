@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.0
+
+- Add a persistent home-screen on/off control for the whole dashboard.
+- Turning the dashboard off pauses all local and external data sources while preserving individual consent settings; the off view keeps an on button available.
+
 ## 2.2.0
 
 - Default all local and external data permissions to off and add separate Settings opt-ins for OpenCode, Linux telemetry, currency lookup and each provider API.

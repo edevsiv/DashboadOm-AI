@@ -6,7 +6,7 @@
 
 ## Resultado
 
-As leituras locais e chamadas externas que contêm dados privados agora começam desativadas. O usuário autoriza cada categoria em Configurações; cada provedor externo também exige consentimento separado e sua própria chave. O build padrão não consulta o banco OpenCode, o serviço local, processos, métricas Linux, APIs Android, agentes instalados, provedores ou câmbio.
+As leituras locais e chamadas externas que contêm dados privados agora começam desativadas. O usuário autoriza cada categoria em Configurações; cada provedor externo também exige consentimento separado e sua própria chave. O botão liga/desliga da tela inicial pausa todas as fontes e preserva as autorizações individuais. O build padrão não consulta o banco OpenCode, o serviço local, processos, métricas Linux, APIs Android, agentes instalados, provedores ou câmbio.
 
 **Estado da árvore auditada:** correções implementadas; `owl-check` compila com todas as permissões desligadas. Não é uma certificação da segurança do Omalauncher, Android, OpenCode, provedores ou dispositivo. Veja limitações residuais ao final.
 
@@ -86,12 +86,21 @@ As capturas e o GIF anteriores continham contagens, modelos, atividade de ferram
 
 **Limite de remediação:** commits anteriores já publicados no GitHub ainda podem conter as imagens antigas no histórico. Não reescrevi nem forcei a branch pública, pois isso altera histórico compartilhado. A remoção dos blobs antigos do histórico remoto exigiria autorização explícita para reescrita/force-push e não elimina cópias já clonadas ou caches externos.
 
+### A-10 — Ausência de controle rápido para pausar o dashboard
+
+**Severidade inicial: Baixa (controle do usuário) — Corrigido**
+
+Não havia um botão na face para suspender rapidamente toda a atualização e coleta, mantendo as autorizações específicas intactas.
+
+**Correção:** adicionado controle persistente `dashboardEnabled` na tela inicial. Desligar oculta o conteúdo e condiciona todas as fontes locais/remotas a `false`; o cartão desligado mantém um botão de ligar. As permissões individuais são preservadas e voltam a valer apenas quando o dashboard é ligado.
+
 ## Reauditoria após as correções
 
 Foi feita nova leitura de todas as declarações `source`, estados `secret`/`persist`, comandos, URLs, usos dos resultados na UI e telas de Settings. A revisão confirma:
 
 - Nenhuma declaração `android.*` permanece no widget.
 - OpenCode, Linux, câmbio e cada provedor dependem de controles de consentimento explícitos, com estado inicial falso.
+- O controle mestre da tela inicial pausa também fontes já autorizadas e preserva as escolhas individuais para retomada explícita.
 - O estado padrão não executa comandos privados nem faz solicitações HTTP de provedor/câmbio.
 - Revogar consentimento oculta os valores e históricos derivados; tabelas de uso de provedores também são mascaradas quando desautorizadas.
 - SQL é fixo, somente leitura e limitado a 30 dias; a API não busca sessões concluídas.
@@ -102,6 +111,7 @@ Foi feita nova leitura de todas as declarações `source`, estados `secret`/`per
 ## Verificações executadas
 
 - `owl-check ai-management-center.owl`: compilação e prévia concluídas com todas as permissões desligadas.
+- `owl-check` concluiu nos estados ligado e desligado; `owl-send` alternou o controle mestre sem alterar o arquivo do widget.
 - Capturas dos seis separadores, modos da Rede e detalhes do Sistema geradas mantendo permissões desligadas.
 - `git diff --check` executado durante a revisão.
 - Inspeção estática de fontes Android, consultas SQLite, comandos, hosts, controles de consentimento e caminhos de renderização após revogação.

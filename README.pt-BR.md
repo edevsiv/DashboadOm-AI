@@ -9,6 +9,7 @@ Uma face interativa do Omalauncher para monitorar agentes de IA, sessões, model
 - Acesso à API OpenCode, ponte local e SQLite começa desligado e exige autorização explícita em Configurações; em tempo real, consulta somente sessões ativas e ancestrais necessários.
 - Agregados de sessão, modelo, tokens, cache e custo registrado ficam limitados aos últimos 30 dias e são lidos em modo somente leitura.
 - Cards responsivos com detalhes contextuais ao toque.
+- Botão liga/desliga na tela inicial pausa todas as fontes de dados sem alterar os consentimentos salvos.
 - Seleção de modelo com detalhamento de tokens, cache, provedor, agentes e datas.
 - Fluxo ao vivo com coordenador, orquestração de tarefas, agentes/subagentes ativos, modelo de cada agente e atividade recente de ferramentas.
 - Rastro de execução ordenado pelos horários das ferramentas e árvore de tarefas; sessões encerradas não aparecem, exceto coordenadores necessários, e snapshots antigos da ponte são ignorados.

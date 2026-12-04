@@ -5,6 +5,7 @@
 `ai-management-center.owl` is a single OWL face:
 
 - All sensitive sources start disabled; Settings permissions separately gate OpenCode, Linux telemetry, public exchange rates and each provider API.
+- A persistent home-screen master switch pauses every source and hides dashboard content without changing individual consent choices.
 - With OpenCode consent, a Python source queries only active sessions and limited ancestor/tool context from the loopback API; tool events are ordered by timestamps.
 - The Network graph includes active sessions plus only required coordinator ancestors. Completed sessions are filtered; a capped, recent bridge snapshot is fallback.
 - With OpenCode consent, fixed read-only SQLite queries collect only the last 30 days of aggregates.
@@ -20,6 +21,7 @@ The dashboard is observational. It does not send prompts, interrupt sessions or 
 `ai-management-center.owl` é uma única face OWL:
 
 - Todas as fontes sensíveis começam desligadas; Configurações controla separadamente OpenCode, telemetria Linux, cotações públicas e cada API de provedor.
+- Um controle mestre persistente na tela inicial pausa todas as fontes e oculta o dashboard sem alterar consentimentos individuais.
 - Com consentimento OpenCode, Python consulta somente sessões ativas e contexto limitado de ancestrais/ferramentas na API loopback; eventos são ordenados pelos horários.
 - A Rede inclui sessões ativas e apenas ancestrais coordenadores necessários. Sessões encerradas são filtradas; snapshot recente e limitado da ponte é fallback.
 - Com consentimento OpenCode, consultas SQLite fixas e somente leitura coletam agregados dos últimos 30 dias.
