@@ -6,7 +6,7 @@
 
 ## Resultado
 
-As leituras locais e chamadas externas que contêm dados privados começam desativadas. O usuário autoriza cada categoria em Configurações; cada provedor externo também exige consentimento separado e sua própria chave. O botão liga/desliga da tela inicial pausa todas as fontes e preserva as autorizações individuais. O estado padrão não consulta OpenCode, processos, métricas Linux, bateria Android, agentes instalados, provedores ou câmbio.
+As leituras locais e chamadas externas condicionáveis começam desativadas. O usuário autoriza cada categoria em Configurações; cada provedor externo também exige consentimento separado e sua própria chave. O botão liga/desliga pausa fontes condicionáveis e limpa históricos derivados. Exceção: `android.network` nativo continua sendo amostrado enquanto a face está visível, mesmo sem aceite e com o botão mestre desligado; Configurações explica que o aceite controla uso, cálculo, histórico e exibição, não a leitura nativa.
 
 **Estado da árvore auditada:** controles locais atualizados, capturas sem telemetria e blobs antigos de captura removidos dos commits alcançáveis de `main`. `owl-check` compila ligado/desligado. A limpeza não alcança forks/clones/caches externos. Não é certificação do runtime Omalauncher, Android, OpenCode, provedores ou dispositivo.
 
@@ -94,7 +94,7 @@ As capturas e o GIF anteriores continham contagens, modelos, atividade de ferram
 
 Não havia um botão na face para suspender rapidamente toda a atualização e coleta, mantendo as autorizações específicas intactas.
 
-**Correção:** adicionado controle persistente `dashboardEnabled` na tela inicial. Desligar oculta o conteúdo e condiciona todas as fontes locais/remotas a `false`; o cartão desligado mantém um botão de ligar. As permissões individuais são preservadas e voltam a valer apenas quando o dashboard é ligado.
+**Correção original:** adicionado controle persistente `dashboardEnabled` na tela inicial. Para fontes condicionáveis, desligar oculta o conteúdo e interrompe fontes locais/remotas; o cartão desligado mantém um botão de ligar. As permissões individuais são preservadas. Desde a versão 2.4.4, `android.network` é uma exceção nativa que não pode ser pausada pelo widget (A-13) e isso é informado antes do consentimento.
 
 ### A-11 — Valores de comandos locais ficavam retidos após revogação
 
@@ -112,20 +112,28 @@ Comandos dinâmicos desligados retornavam `null`, podendo manter o último resul
 
 RAM, bateria e rede ainda estavam associadas a objetos/valores vazios após a remoção das fontes Android. Assim, habilitar o consentimento Linux não podia preencher essas métricas; o cartão de GPU também depende de um nó sysfs que pode não estar exposto no proot.
 
-**Correção:** RAM agora usa `/proc/meminfo` sob `consentSystem`; os cards de visão geral usam memória, armazenamento e contagem de núcleos derivados das fontes Linux; bateria usa `omalauncher battery`, gated por consentimento Android próprio (inicialmente falso) e `dashboardEnabled`. O cartão de rede declara que os dados não são coletados, em vez de mostrar um gráfico vazio como se estivesse autorizado.
+**Correção:** RAM agora usa `/proc/meminfo` sob `consentSystem`; os cards de visão geral usam memória, armazenamento e contagem de núcleos derivados das fontes Linux; bateria usa `omalauncher battery`, gated por consentimento Android próprio e `dashboardEnabled`. O cartão de rede usa `android.network`, deriva velocidades pelos deltas de `rx`/`tx` sobre `uptime` e mantém até 60 amostras voláteis. Baseline é reiniciado ao aceitar/retomar; revogação e botão mestre apagam dados derivados/históricos.
 
 **Consentimento Android:** a tela de Configurações explica antes do aceite que serão lidos nível, estado/carregamento, temperatura, tensão, saúde, tipo de conexão, tecnologia e ciclos da bateria; informa os dados excluídos, que o resultado fica local/não persistido, e instrui liberar o acesso de bateria do Omalauncher nas configurações Android. Não coletamos localização, contatos, mensagens, notificações, apps ou tráfego de rede.
 
-**Limite OWL:** fontes nativas `android.*` não podem ser condicionadas a estado do widget e não foram declaradas. A única coleta Android implementada usa a CLI local de bateria com gate efetivo; contadores Android de rede não são oferecidos pois a CLI não tem uma fonte equivalente consent-gated.
+**Limite OWL:** a fonte nativa `android.network` não pode ser condicionada a estado do widget, não tem permissão de runtime Android e não existe CLI equivalente. Assim, o consentimento controla cálculo, armazenamento derivado e exibição, mas a amostragem read-only começa enquanto a face está visível, inclusive antes do aceite e com o dashboard mestre desligado. A configuração deixa isso explícito antes do botão de aceite. Para interromper a leitura é necessário fechar/remover a face; valores brutos recentes podem permanecer na memória do launcher até substituição/reinício.
+
+### A-13 — Rede nativa não possui gate de leitura no runtime OWL
+
+**Severidade: Média (limite de consentimento) — Mitigação explícita; suporte do launcher necessário para gate forte**
+
+`android.network` é a única fonte disponível neste ambiente para os contadores de bytes; não há comando `omalauncher network`, permissão Android de runtime, nem acesso Linux legível a `/proc/net` para implementar fonte CLI condicionável. Como fontes nativas Android são iniciadas quando a face está visível e não aceitam condição OWL, a leitura bruta ocorre mesmo antes de aceite.
+
+**Mitigação:** antes de autorizar, Settings lista `rx`, `tx`, `mobileRx`, `mobileTx` e `uptime`, o caráter device-wide, ausência de conteúdo/URLs/SSID/per-app, ausência de destino remoto, e a limitação de amostragem antes do aceite. Estado consentido default false bloqueia velocidades/histórico/render; revogar e desligar o mestre limpam essas derivações e reiniciam baseline. Não se afirma que a coleta bruta foi bloqueada.
 
 ## Reauditoria após as correções
 
 Foi feita nova leitura de todas as declarações `source`, estados `secret`/`persist`, comandos, URLs, usos dos resultados na UI e telas de Settings. A revisão confirma:
 
-- Nenhuma declaração nativa `android.*` permanece no widget; a única fonte Android é o comando local `omalauncher battery`, gated por autorização própria e pelo botão mestre.
+- Fontes Android declaradas: `android.network`, sem gate de leitura nativo (A-13), e comando `omalauncher battery`, gated por autorização própria e pelo botão mestre. As demais fontes Android não são declaradas.
 - OpenCode, Linux, câmbio e cada provedor dependem de controles de consentimento explícitos, com estado inicial falso.
 - O controle mestre da tela inicial pausa também fontes já autorizadas e preserva as escolhas individuais para retomada explícita.
-- O estado padrão não executa comandos privados nem faz solicitações HTTP de provedor/câmbio. A bateria Android também fica desligada até consentimento próprio; ao revogar, a fonte retorna JSON vazio.
+- O estado padrão não executa comandos locais privados nem faz solicitações HTTP de provedor/câmbio. A bateria Android fica desligada até consentimento próprio; a rede nativa é lida enquanto a face está visível, mas sem cálculo/histórico/exibição até aceite.
 - Revogar consentimento substitui imediatamente resultados de comandos locais por saídas vazias e apaga arrays não persistentes de métricas; valores HTTP em cache são mascarados, mas não podem ser apagados pelo OWL atual (A-11).
 - SQL é fixo, somente leitura e limitado a 30 dias; a API não busca sessões concluídas.
 - A URL autenticada local exige IP loopback literal; redirects/proxies são bloqueados e respostas limitadas.
@@ -153,10 +161,11 @@ Não habilitei permissões persistentes no widget nem inseri chaves. A variante 
 4. **Cofre de segredos/runtime:** proteção em repouso das chaves depende da implementação e do dispositivo Omalauncher; o widget não controla essa camada.
 5. **Fonte/uso real:** quando opt-in, métricas de processo, sessões, custos e dados de provedor são exibidos localmente na tela. Pessoas com acesso ao dispositivo podem observá-los.
 6. **Loja:** esta auditoria é estática e limitada ao widget. Não substitui a revisão automatizada/manual da loja, auditoria do runtime/dependências, verificação da proteção de segredos nem revisão de permissões no Android.
-7. **Fontes Android nativas OWL:** não podem ser pausadas por estado do widget; por isso não são declaradas. A fonte CLI da bateria é gateável, mas depende do acesso do Omalauncher configurado no Android; quando indisponível, a leitura falha e o cartão fica sem valor.
+7. **Fonte Android de rede:** a leitura nativa de contadores não pode ser pausada por estado do widget e ocorre enquanto a face está visível; somente derivações e apresentação obedecem ao consentimento (A-13). Requer suporte futuro do launcher para um gate de leitura real.
+8. **Fontes Android nativas restantes:** não são declaradas. A fonte CLI da bateria é gateável, mas depende do acesso do Omalauncher configurado no Android; quando indisponível, a leitura falha e o cartão fica sem valor.
 
 O verificador local da loja (`owl.jar review`) compila/lista o face, mas acusa duas expressões `cmd(...)` dinâmicas como erros de construção segura e alerta sobre intervalos de polling. Esses comandos usam scripts constantes e condições explícitas de consentimento, sem texto de usuário interpolado; o PR #742 informa o resultado e aguarda revisão humana dos mantenedores antes de merge.
 
 ## Conclusão
 
-O conteúdo atual está em modo de privacidade por padrão: nenhum dado local ou externo é consultado sem autorização correspondente. A coleta opcional da bateria é apresentada por campo antes do aceite e é gateada pelo consentimento e pelo botão mestre. As capturas antigas foram retiradas do histórico alcançável da branch principal e resultados de comandos locais são invalidados na revogação. Não há afirmação de risco zero: cache HTTP conforme A-11, cópias externas e riscos do runtime/dispositivo permanecem explícitos.
+O conteúdo atual usa consentimento por padrão para fontes que o runtime permite condicionar. Bateria tem gate de leitura; rede nativa não, e o limite é explicado antes do aceite, que libera somente derivação/histórico/exibição. As capturas antigas foram retiradas do histórico alcançável da branch principal e resultados/históricos de comandos locais são invalidados na revogação. Não há afirmação de risco zero: cache HTTP conforme A-11, leitura nativa de rede conforme A-13, cópias externas e riscos do runtime/dispositivo permanecem explícitos.

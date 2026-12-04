@@ -1,6 +1,6 @@
 # Screenshots / Capturas
 
-All PNGs in `assets/` and `assets/screens/` are generated from `owl-check` with every data permission off. They intentionally contain no local session, process, device, provider or account telemetry; source-backed values appear only after the user opts in within Settings. `assets/demo.gif` cycles through the main tabs, all Network modes, model/spending screens and System details in this no-consent state.
+All PNGs in `assets/` and `assets/screens/` are generated from `owl-check` with every data-use permission off. They intentionally contain no local session, process, device, provider or account telemetry; source-backed values appear only after the user opts in within Settings. Native `android.network` counters are sampled by OWL while the face is visible, but the captures show only the masked `OFF` state: no rate or history is derived or displayed before consent. `assets/demo.gif` cycles through the main tabs, all Network modes, model/spending screens and System details in this no-consent state.
 
 ## Main tabs and Network sub-tabs
 
@@ -33,7 +33,7 @@ All PNGs in `assets/` and `assets/screens/` are generated from `owl-check` with 
 
 Settings and expanded token history are launcher-owned screen overlays. `owl-check` can render the face, but does not invoke the interactive `screen()` action, so those overlays are documented in the README and validation notes rather than represented as fabricated screenshots.
 
-Todos os PNGs em `assets/` e `assets/screens/` são gerados pelo `owl-check` com todas as permissões de dados desligadas. Intencionalmente não contêm sessões, processos, dispositivo, provedor ou telemetria de conta locais; dados das fontes só aparecem após autorização do usuário em Configurações. `assets/demo.gif` percorre abas, modos de Rede, telas de modelo/gastos e detalhes do Sistema neste estado sem consentimento.
+Todos os PNGs em `assets/` e `assets/screens/` são gerados pelo `owl-check` com todos os consentimentos de uso desligados. Intencionalmente não contêm sessões, processos, dispositivo, provedor ou telemetria de conta locais; dados das fontes só aparecem após autorização do usuário em Configurações. Contadores nativos `android.network` são amostrados pelo OWL enquanto a face está visível, mas as capturas mostram apenas o estado mascarado `DESLIGADA`: nenhuma velocidade ou histórico é calculado/exibido antes do consentimento. `assets/demo.gif` percorre abas, modos de Rede, telas de modelo/gastos e detalhes do Sistema neste estado sem consentimento.
 
 ### Telas principais e subabas Rede
 

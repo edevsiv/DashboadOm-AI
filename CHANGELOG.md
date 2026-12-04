@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.4
+
+- Fix the System Network card/detail using Android device-wide `rx`/`tx` counters, uptime-based rates and a bounded volatile history.
+- Add a separate Settings authorization with field-by-field disclosure before acceptance; reset baselines and clear derived rates/history on revoke or master-off.
+- Disclose the OWL runtime limitation: native `android.network` sampling cannot be paused by widget state and continues while the face is visible; consent gates use/derivation/history/display only.
+- Parallel audit found additional unavailable or misleading metrics (CPU model/GPU, installed-agent count, and some history/cost/storage reporting); documented for follow-up rather than bundled into this network fix.
+
 ## 2.4.3
 
 - Restore RAM telemetry from Linux `/proc/meminfo`, and bind overview system cards to live Linux memory/storage/core data so system charts can populate.
