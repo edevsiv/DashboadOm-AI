@@ -12,7 +12,7 @@ Uma face interativa do Omalauncher para monitorar agentes de IA, sessões, model
 - Agregados de sessão, modelo, tokens, cache e custo registrado ficam limitados aos últimos 30 dias e são lidos em modo somente leitura.
 - Cards responsivos com detalhes contextuais ao toque.
 - Botão liga/desliga na tela inicial pausa todas as fontes de dados sem alterar os consentimentos salvos.
-- Ao desligar uma permissão local, resultados dos comandos são substituídos imediatamente por valores vazios; a interface oculta o histórico em cache restante.
+- Ao desligar uma permissão local, resultados de comandos são substituídos imediatamente por valores vazios e o histórico não persistente de métricas é apagado.
 - Seleção de modelo com detalhamento de tokens, cache, provedor, agentes e datas.
 - Fluxo ao vivo com coordenador, orquestração de tarefas, agentes/subagentes ativos, modelo de cada agente e atividade recente de ferramentas.
 - Rastro de execução ordenado pelos horários das ferramentas e árvore de tarefas; sessões encerradas não aparecem, exceto coordenadores necessários, e snapshots antigos da ponte são ignorados.
@@ -98,7 +98,7 @@ Nenhuma fonte local ou remota é acessada até a autorização correspondente se
 - Endpoint fixo Frankfurter USD/BRL/EUR somente após consentir com consulta de câmbio.
 - APIs de uso/custo dos provedores somente após consentimento por provedor e inclusão da chave.
 
-O consentimento começa desligado, persiste neste dispositivo e pode ser revogado em Configurações. Revogar interrompe novas consultas e substitui imediatamente os resultados de comandos locais por valores vazios; o dashboard também oculta o histórico curto. A fonte HTTP do OWL mantém a última resposta quando pausada, então valores de provedor/câmbio podem permanecer na memória do launcher até outra resposta autorizada ou reinício do widget/launcher. Chaves de provedor continuam criptografadas até serem removidas; removê-las impede consultas futuras. O widget não acessa prompts nem entradas de ferramentas, não mostra strings de comando dos agentes e não envia dados ao autor do widget. Veja [DATA-SOURCES.md](docs/DATA-SOURCES.md) para escopos e limitações.
+O consentimento começa desligado, persiste neste dispositivo e pode ser revogado em Configurações. Revogar interrompe novas consultas, substitui imediatamente os resultados de comandos locais por valores vazios e apaga o histórico não persistente de métricas do sistema. A fonte HTTP do OWL mantém a última resposta quando pausada, então valores de provedor/câmbio podem permanecer na memória do launcher até outra resposta autorizada ou reinício do widget/launcher. Chaves de provedor continuam criptografadas até serem removidas; removê-las impede consultas futuras. O widget não acessa prompts nem entradas de ferramentas, não mostra strings de comando dos agentes e não envia dados ao autor do widget. Veja [DATA-SOURCES.md](docs/DATA-SOURCES.md) para escopos e limitações.
 
 O painel de gastos usa o custo registrado no banco local do OpenCode. Se esse campo estiver zerado, o dashboard não estima dinheiro a partir dos tokens. O uso da assinatura no aplicativo Codex é separado: os logs locais têm contagem de tokens, não o valor em USD mostrado pelo aplicativo; cobrança da API OpenAI também não equivale ao uso da assinatura Codex. A conversão USD para BRL/EUR usa Frankfurter somente com autorização em Configurações.
 

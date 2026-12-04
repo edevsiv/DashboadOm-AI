@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.2
+
+- Clear in-memory Linux metric histories immediately when system consent is revoked or the master switch is turned off.
+- Use non-persistent history state so system telemetry samples do not survive widget restarts.
+
 ## 2.4.0
 
 - Immediately replace local command-source results with empty/redacted values after permissions are revoked or the master switch is turned off.

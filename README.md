@@ -10,7 +10,7 @@ An interactive Omalauncher face for monitoring local AI agents, sessions, models
 - Session, model, token, cache and recorded-cost aggregates are limited to the last 30 days and are read-only.
 - Responsive overview cards with contextual details.
 - A home-screen on/off button pauses every data source without changing saved consent choices.
-- Disabling a local data permission immediately replaces command-source results with empty values; the interface hides the remaining cached display history.
+- Disabling a local data permission immediately replaces command-source results with empty values and clears non-persistent metric histories.
 - Model selection with token breakdown, cache metrics, provider, agents and dates.
 - Live agent workflow showing the coordinator, task orchestration, active agents/subagents, each agent's model, and recent tool activity.
 - Execution trace ordered by tool timestamps and a task tree; completed sessions are omitted except for coordinator context, and stale bridge snapshots are ignored.
@@ -97,7 +97,7 @@ No local or remote data source is accessed until its Settings authorization is e
 - Frankfurter's fixed USD-to-BRL/EUR endpoint only after rate lookup consent.
 - Provider usage/cost APIs only after separate per-provider consent and key entry.
 
-Consent is off by default, persists on this device, and can be revoked in Settings. Revocation stops future source queries and immediately clears local command-source values; the dashboard also masks its short-lived history. OWL's HTTP source retains its last response when paused, so provider/rate values can remain in launcher memory until another authorized response or a widget/launcher restart. Provider keys remain encrypted until explicitly removed; removing a key prevents future requests. The widget does not access prompts or tool inputs, does not display agent command strings, and does not upload data to the widget author. See [DATA-SOURCES.md](docs/DATA-SOURCES.md) for scopes and limitations.
+Consent is off by default, persists on this device, and can be revoked in Settings. Revocation stops future source queries and immediately clears local command-source values and non-persistent system metric histories. OWL's HTTP source retains its last response when paused, so provider/rate values can remain in launcher memory until another authorized response or a widget/launcher restart. Provider keys remain encrypted until explicitly removed; removing a key prevents future requests. The widget does not access prompts or tool inputs, does not display agent command strings, and does not upload data to the widget author. See [DATA-SOURCES.md](docs/DATA-SOURCES.md) for scopes and limitations.
 
 OpenCode's local database records the cost used by the spending tab. In installations where that field is zero, the dashboard does not infer money from tokens. Codex app subscription usage is separate: its local session logs contain token counts, not the USD amount shown by the app, and OpenAI Admin API billing is not the same as Codex subscription usage. USD-to-BRL/EUR conversion uses Frankfurter only when authorized in Settings.
 

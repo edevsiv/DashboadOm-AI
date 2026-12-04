@@ -102,7 +102,7 @@ Não havia um botão na face para suspender rapidamente toda a atualização e c
 
 Comandos dinâmicos desligados retornavam `null`, podendo manter o último resultado local no runtime.
 
-**Correção:** ao desligar dashboard ou consentimento, comandos de OpenCode/telemetria agora executam um comando constante que retorna JSON vazio ou saída vazia. A mudança de estado reavalia a fonte e substitui seu último resultado. Valores e séries são mascarados no render.
+**Correção:** ao desligar dashboard ou consentimento, comandos de OpenCode/telemetria agora executam um comando constante que retorna JSON vazio ou saída vazia. A mudança de estado reavalia a fonte e substitui seu último resultado. Históricos de métricas foram migrados para estados voláteis (não persistentes) e handlers limpam os arrays imediatamente quando consentimento ou dashboard são desligados.
 
 **Limite do runtime:** as fontes HTTP remotas usam `http(null)`, que, pela especificação OWL, mantém a última resposta em memória. O widget mascara esses valores e interrompe novas requisições, mas não pode zerar fisicamente o cache HTTP sem uma mudança no runtime Omalauncher. Esse resto fica restrito às respostas de câmbio/provedores que o usuário optou por consultar e permanece até nova resposta autorizada ou reinício do widget/launcher.
 
@@ -114,7 +114,7 @@ Foi feita nova leitura de todas as declarações `source`, estados `secret`/`per
 - OpenCode, Linux, câmbio e cada provedor dependem de controles de consentimento explícitos, com estado inicial falso.
 - O controle mestre da tela inicial pausa também fontes já autorizadas e preserva as escolhas individuais para retomada explícita.
 - O estado padrão não executa comandos privados nem faz solicitações HTTP de provedor/câmbio.
-- Revogar consentimento substitui imediatamente resultados de comandos locais por saídas vazias; valores HTTP em cache são mascarados, mas não podem ser apagados pelo OWL atual (A-11).
+- Revogar consentimento substitui imediatamente resultados de comandos locais por saídas vazias e apaga arrays não persistentes de métricas; valores HTTP em cache são mascarados, mas não podem ser apagados pelo OWL atual (A-11).
 - SQL é fixo, somente leitura e limitado a 30 dias; a API não busca sessões concluídas.
 - A URL autenticada local exige IP loopback literal; redirects/proxies são bloqueados e respostas limitadas.
 - Não há interpolação de valores externos em comandos shell; os comandos são constantes. Comandos configurados de agente não são mostrados nem executados.

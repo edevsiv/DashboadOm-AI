@@ -2,7 +2,7 @@
 
 ## English
 
-All permissions default to **off**. The widget does not read private local sources until the user separately enables the corresponding control in Settings. Permissions are stored locally with the widget state. The home-screen dashboard on/off control pauses every source and hides the dashboard without changing individual permissions; turning the dashboard back on resumes only previously authorized sources. When local command permissions are switched off, the dynamic commands immediately emit empty/redacted results, replacing their last values. Histories are masked in the UI. No dashboard data is sent to this project's author.
+All permissions default to **off**. The widget does not read private local sources until the user separately enables the corresponding control in Settings. Permissions are stored locally with the widget state. The home-screen dashboard on/off control pauses every source and hides the dashboard without changing individual permissions; turning the dashboard back on resumes only previously authorized sources. When local command permissions are switched off, the dynamic commands immediately emit empty/redacted results, replacing their last values, and non-persistent system metric history arrays are cleared. No dashboard data is sent to this project's author.
 
 | Settings permission | Source and data accessed after opt-in | Network destination |
 |---|---|---|
@@ -23,7 +23,7 @@ SQLite queries use fixed SQL and `-readonly`, omit titles and session IDs, and l
 
 ## Português do Brasil
 
-Todas as permissões começam **desligadas**. O widget não lê fontes locais privadas até o usuário ativar separadamente o controle correspondente em Configurações. As permissões ficam no estado local do widget. O botão liga/desliga da tela inicial pausa todas as fontes e oculta o dashboard sem alterar permissões individuais; ao ligar novamente, somente as fontes previamente autorizadas são retomadas. Quando permissões de comandos locais são desligadas, os comandos dinâmicos emitem imediatamente resultados vazios/redigidos, substituindo os últimos valores. O histórico é ocultado na interface. Nenhum dado do dashboard é enviado ao autor deste projeto.
+Todas as permissões começam **desligadas**. O widget não lê fontes locais privadas até o usuário ativar separadamente o controle correspondente em Configurações. As permissões ficam no estado local do widget. O botão liga/desliga da tela inicial pausa todas as fontes e oculta o dashboard sem alterar permissões individuais; ao ligar novamente, somente as fontes previamente autorizadas são retomadas. Quando permissões de comandos locais são desligadas, os comandos dinâmicos emitem imediatamente resultados vazios/redigidos, substituindo os últimos valores, e os arrays não persistentes de histórico de métricas são apagados. Nenhum dado do dashboard é enviado ao autor deste projeto.
 
 | Permissão em Configurações | Fonte e dados acessados após autorização | Destino de rede |
 |---|---|---|
