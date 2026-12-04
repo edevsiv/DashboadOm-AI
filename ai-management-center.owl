@@ -9,25 +9,36 @@ face "Central de Gerenciamento de IA" {
     category: "productivity"
   }
 
-  requires { pacman: ["jq", "sqlite", "python", "procps-ng", "btop"] }
+  requires { pacman: ["bash", "coreutils", "gawk", "jq", "sqlite", "python", "procps-ng"] }
 
   source now = clock every 1s
+  source utcRange = cmd("python3 -c 'from datetime import datetime,timezone,timedelta; n=datetime.now(timezone.utc); print((n-timedelta(days=30)).strftime(\"%Y-%m-%dT%H:%M:%SZ\")); print(n.strftime(\"%Y-%m-%dT%H:%M:%SZ\"))'") every 1h optional
   source agents = android.agents
   source sys = android.system every 2s
   source dev = android.device
   source bat = android.battery every 2s
   source net = android.network every 2s
   source fx = http("https://api.frankfurter.dev/v1/latest?base=USD&symbols=BRL,EUR") every 24h json
+  source openrouterKeyInfo = http(openrouterKey == null ? null : "https://openrouter.ai/api/v1/key", {Authorization: "Bearer ${openrouterKey}"}) every 15m json status timeout 15s
+  source openaiUsage = http(openaiKey == null ? null : "https://api.openai.com/v1/organization/usage/completions?start_time=${int(floor(now) - 2592000)}&bucket_width=1d&group_by%5B%5D=model&limit=31", {Authorization: "Bearer ${openaiKey}"}) every 1h json status timeout 20s
+  source openaiCosts = http(openaiKey == null ? null : "https://api.openai.com/v1/organization/costs?start_time=${int(floor(now) - 2592000)}&bucket_width=1d&group_by%5B%5D=line_item&limit=31", {Authorization: "Bearer ${openaiKey}"}) every 1h json status timeout 20s
+  source anthropicUsage = http(anthropicKey == null ? null : "https://api.anthropic.com/v1/organizations/analytics/usage?starting_at=${enc(words(utcRange ?? "")[0])}&ending_at=${enc(words(utcRange ?? "")[1])}&group_by%5B%5D=model&limit=1000", {"x-api-key": "${anthropicKey}", "anthropic-version": "2026-10-21", "anthropic-beta": "analytics-usage-cost-2026-08-24"}) every 1h json status timeout 20s
+  source anthropicCosts = http(anthropicKey == null ? null : "https://api.anthropic.com/v1/organizations/analytics/cost?starting_at=${enc(words(utcRange ?? "")[0])}&ending_at=${enc(words(utcRange ?? "")[1])}&group_by%5B%5D=model&limit=1000", {"x-api-key": "${anthropicKey}", "anthropic-version": "2026-10-21", "anthropic-beta": "analytics-usage-cost-2026-08-24"}) every 1h json status timeout 20s
   source cpuTicks = cmd("awk '/^cpu /{b=$2+$3+$4+$6+$7+$8; print b, b+$5; exit}' /proc/stat") every 2s optional
+  source coreTicks = cmd("awk '/^cpu[0-9]+ /{id=$1; sub(/^cpu/,\"\",id); b=$2+$3+$4+$6+$7+$8; t=b+$5; printf \"%s %s %s\\n\",id,b,t}' /proc/stat") every 2s optional
   source processes = cmd("ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-pcpu | awk '$5 != \"ps\" && $5 != \"head\" && $5 != \"timeout\" && $5 != \"awk\"' | head -8") every 2s optional
   source memoryProcesses = cmd("ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-rss | awk '$5 != \"ps\" && $5 != \"head\" && $5 != \"timeout\" && $5 != \"awk\"' | head -8") every 2s optional
   source diskInfo = cmd("df -B1 --output=used,avail,pcent / | tail -1") every 2s optional
+  source diskBreakdown = cmd("used=$(df -B1 --output=used / | tail -1); du -x -B1 --max-depth=1 /usr /var /root 2>/dev/null | awk -v used=\"$used\" '{s[$2]=$1} END {apps=s[\"/usr\"]+0; cache=(s[\"/var/cache\"]+s[\"/root/.cache\"]); linuxData=s[\"/var\"]-s[\"/var/cache\"]+0; userData=s[\"/root\"]-s[\"/root/.cache\"]+0; other=used-apps-cache-linuxData-userData; if (other<0) other=0; printf \"apps|%.0f\\ncache|%.0f\\nlinux|%.0f\\nuser|%.0f\\nother|%.0f\\n\",apps,cache,linuxData,userData,other}'") every 1h timeout 45s optional
   source swapInfo = cmd("awk '/^SwapTotal:/{t=$2} /^SwapFree:/{f=$2} END{print 0,0,t*1024,(t-f)*1024}' /proc/meminfo") every 2s optional
-  source thermalInfo = cmd("for z in /sys/class/thermal/thermal_zone*/temp; do [ -r \"$z\" ] && printf '%s ' \"$(cat \"$(dirname \"$z\")/type\" 2>/dev/null)\" && cat \"$z\"; done; for z in /sys/class/hwmon/hwmon*/temp*_input; do [ -r \"$z\" ] && printf '%s ' \"$(cat \"$(dirname \"$z\")/$(basename \"$z\" | sed 's/_input/_label/')\" 2>/dev/null || basename \"$z\")\" && cat \"$z\"; done") every 2s optional
+  source gpuInfo = cmd("for f in /sys/class/kgsl/kgsl-3d0/gpubusy /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage /sys/class/devfreq/*gpu*/load; do [ -r \"$f\" ] || continue; v=$(cat \"$f\" 2>/dev/null); case \"$f\" in */gpubusy) printf 'ticks %s\\n' \"$v\";; *) printf 'percent %s\\n' \"$v\";; esac; exit; done") every 2s optional
   state refreshSeconds = 10 persist
   state energySaver = true persist
   state hibernating = false
   state currency = "USD" persist
+  state openaiKey = null secret
+  state anthropicKey = null secret
+  state openrouterKey = null secret
   state uiLanguage = "pt" persist
   state chartDays = 7 persist
   state screenView = "chart"
@@ -73,21 +84,65 @@ face "Central de Gerenciamento de IA" {
                 return json.load(response)
 
         active_map = (get('/api/session/active') or {}).get('data') or {}
-        sessions = (get('/api/session?limit=30&order=desc') or {}).get('data') or []
+        sessions = (get('/api/session?limit=50&order=desc') or {}).get('data') or []
+        session_map = {str(session.get('id')): session for session in sessions if session.get('id')}
+        active_ids = {str(sid) for sid in active_map}
+        for sid in sorted(active_ids - session_map.keys()):
+            try:
+                result = get('/api/session/' + urllib.parse.quote(sid, safe='')) or {}
+                session = result.get('data') or {}
+                if session.get('id'):
+                    session_map[str(session['id'])] = session
+            except Exception:
+                pass
+        context_ids = set()
+        for sid in sorted(active_ids):
+            parent = (session_map.get(sid) or {}).get('parentID') or (session_map.get(sid) or {}).get('parentId')
+            for _ in range(4):
+                parent = str(parent) if parent else ''
+                if not parent or parent in active_ids or parent in context_ids:
+                    break
+                context_ids.add(parent)
+                if parent not in session_map:
+                    try:
+                        result = get('/api/session/' + urllib.parse.quote(parent, safe='')) or {}
+                        session = result.get('data') or {}
+                        if session.get('id'):
+                            session_map[str(session['id'])] = session
+                    except Exception:
+                        pass
+                parent_session = session_map.get(parent) or {}
+                parent = parent_session.get('parentID') or parent_session.get('parentId')
         visible = []
         activity = []
-        for session in sessions[:20]:
-            sid = session.get('id')
-            if not sid:
+        relevant_ids = sorted(
+            active_ids | context_ids,
+            key=lambda sid: ((session_map.get(sid) or {}).get('time') or {}).get('updated') or 0,
+            reverse=True,
+        )
+        for sid in relevant_ids:
+            session = session_map.get(sid)
+            if not session:
                 continue
             model = session.get('model') or {}
-            is_active = sid in active_map
+            is_active = sid in active_ids
+            parent_id = session.get('parentID') or session.get('parentId')
+            depth = 0
+            ancestor = parent_id
+            seen = {sid}
+            while ancestor and str(ancestor) in session_map and str(ancestor) not in seen:
+                ancestor = str(ancestor)
+                seen.add(ancestor)
+                depth += 1
+                parent_session = session_map[ancestor]
+                ancestor = parent_session.get('parentID') or parent_session.get('parentId')
             item = {
                 'id': sid,
                 'title': 'Sessão',
                 'agent': session.get('agent') or '',
                 'model': model.get('id') or '',
-                'parentID': session.get('parentID') or session.get('parentId'),
+                'parentID': parent_id,
+                'depth': depth,
                 'status': 'running' if is_active else 'idle',
                 'updated': ((session.get('time') or {}).get('updated') or 0) // 1000,
             }
@@ -103,22 +158,28 @@ face "Central de Gerenciamento de IA" {
                     if part.get('type') != 'tool':
                         continue
                     state = part.get('state') or {}
+                    part_time = part.get('time') or {}
+                    status = state.get('status') or 'running'
+                    if status == 'streaming':
+                        status = 'running'
                     activity.append({
                         'id': part.get('id') or message.get('id'),
                         'session': sid,
                         'title': item['title'],
                         'agent': item['agent'],
+                        'model': item['model'],
                         'name': part.get('name') or 'tool',
-                        'status': state.get('status') or 'running',
+                        'status': status,
                         'detail': 'Detalhes ocultos',
-                        'time': ((message.get('time') or {}).get('created') or 0) // 1000,
+                        'time': (part_time.get('completed') or part_time.get('ran') or part_time.get('created') or (message.get('time') or {}).get('created') or 0) // 1000,
                     })
+        activity.sort(key=lambda event: event['time'], reverse=True)
         print(json.dumps({
             'ok': True,
             'source': 'opencode-api',
             'updated': __import__('time').time(),
             'sessions': visible,
-            'activity': activity[-40:],
+            'activity': activity[:40],
         }, ensure_ascii=False))
     except Exception as error:
         print(json.dumps({'ok': False, 'source': 'opencode-api', 'error': type(error).__name__}))
@@ -150,11 +211,12 @@ face "Central de Gerenciamento de IA" {
       sessions=$(sqlite3 -json "$db" "select agent,model as modelRaw,cost,tokens_input as input,tokens_output as output,tokens_reasoning as reasoning,tokens_cache_read as cacheRead,tokens_cache_write as cacheWrite,time_created as created,time_updated as updated,time_busy,time_idle from session_v2 order by time_updated desc limit 100;" 2>/dev/null || printf '[]')
       totals=$(sqlite3 -json "$db" "select coalesce(sum(tokens_input),0) as input,coalesce(sum(tokens_output),0) as output,coalesce(sum(tokens_reasoning),0) as reasoning,coalesce(sum(tokens_cache_read),0) as cacheRead,coalesce(sum(tokens_cache_write),0) as cacheWrite,coalesce(sum(cost),0) as cost from session_v2;" 2>/dev/null | jq -c '.[0] // {input:0,output:0,reasoning:0,cacheRead:0,cacheWrite:0,cost:0}')
       daily=$(sqlite3 -json "$db" "with recursive days(day,n) as (select date('now','localtime'),0 union all select date(day,'-1 day'),n+1 from days where n<29), agg as (select strftime('%Y-%m-%d',time_created/1000,'unixepoch','localtime') as day,coalesce(sum(tokens_input+tokens_output+tokens_reasoning),0) as tokens,coalesce(sum(cost),0) as cost,count(*) as sessions from session_v2 group by day) select days.day,coalesce(agg.tokens,0) as tokens,coalesce(agg.cost,0) as cost,coalesce(agg.sessions,0) as sessions from days left join agg on agg.day=days.day order by days.day desc;" 2>/dev/null || printf '[]')
-      daily_model=$(sqlite3 -json "$db" "select strftime('%Y-%m-%d',time_created/1000,'unixepoch','localtime') as day,model as modelRaw,coalesce(sum(tokens_input+tokens_output+tokens_reasoning),0) as tokens,coalesce(sum(cost),0) as cost from session_v2 where time_created >= (strftime('%s','now','localtime','-29 days')*1000) group by day,model;" 2>/dev/null || printf '[]')
+      daily_model=$(sqlite3 -json "$db" "with source as (select strftime('%Y-%m-%d',time_created/1000,'unixepoch','localtime') as day,coalesce(json_extract(case when json_valid(model) then model else '{}' end,'$.id'),'modelo indisponível') as model,coalesce(tokens_input+tokens_output+tokens_reasoning,0) as tokens,coalesce(cost,0) as cost from session_v2 where time_created >= (strftime('%s','now','localtime','-29 days')*1000)) select day,model,sum(tokens) as tokens,sum(cost) as cost from source group by day,model;" 2>/dev/null || printf '[]')
     fi
     snapshot='{}'
-    if [ -r "$state" ]; then snapshot=$(cat "$state" 2>/dev/null || printf '{}'); fi
-    jq -cn --argjson raw "$sessions" --argjson totals "$totals" --argjson daily "$daily" --argjson dailyModel "$daily_model" --argjson snapshot "$snapshot" '
+    snapshot_updated=0
+    if [ -r "$state" ]; then snapshot=$(cat "$state" 2>/dev/null || printf '{}'); snapshot_updated=$(stat -c %Y "$state" 2>/dev/null || printf '0'); fi
+    jq -cn --argjson raw "$sessions" --argjson totals "$totals" --argjson daily "$daily" --argjson dailyModel "$daily_model" --argjson snapshot "$snapshot" --argjson snapshotUpdated "$snapshot_updated" '
       ($raw | map(. as $row |
         (($row.modelRaw | try fromjson catch {}) as $m |
           $row + {model: ($m.id // "modelo indisponível"), provider: ($m.providerID // null)}))
@@ -163,9 +225,7 @@ face "Central de Gerenciamento de IA" {
         sessions: $sessions,
         totals: $totals,
         daily: $daily,
-        dailyByModel: ($dailyModel | map(. as $row |
-          (($row.modelRaw | try fromjson catch {}) as $m |
-            {day: $row.day, model: ($m.id // "modelo indisponível"), tokens: ($row.tokens // 0), cost: ($row.cost // 0)}))),
+        dailyByModel: ($dailyModel | map({day: .day, model: (.model // "modelo indisponível"), tokens: (.tokens // 0), cost: (.cost // 0)})),
         byModel: ($sessions | group_by(.model) | map({
           model: .[0].model,
           provider: ([.[].provider] | map(select(. != null and . != "")) | unique | join(", ")),
@@ -181,10 +241,11 @@ face "Central de Gerenciamento de IA" {
           cost: (map(.cost) | add // 0)
         })),
         bridge: {
+          updated: $snapshotUpdated,
           link: ($snapshot.link // "unavailable"),
           activity: [($snapshot.activity // [])[] | {
-            id: (.id // ""), session: (.session // ""), title: "Sessão",
-            agent: (.agent // ""), name: (.name // "ferramenta"),
+             id: (.id // ""), session: (.session // ""), title: "Sessão",
+             agent: (.agent // ""), model: (.model // ""), name: (.name // "ferramenta"),
             status: (.status // "indisponível"), detail: "Detalhes ocultos",
             time: (.time // 0)
           }],
@@ -211,8 +272,10 @@ face "Central de Gerenciamento de IA" {
   let byModel = d.byModel ?? []
   let daily = d.daily ?? []
   let dailyByModel = d.dailyByModel ?? []
+  let chartModels = unique(dailyByModel.map(x => x.model))
   let bridge = d.bridge ?? {}
-  let realtime = directLive != null && directLive.ok == true ? directLive : bridge
+  let bridgeFresh = num(bridge.updated ?? 0) > 0 && now - num(bridge.updated) <= 30
+  let realtime = directLive != null && directLive.ok == true ? directLive : bridgeFresh ? bridge : {}
   let bridgeSessions = realtime.sessions ?? []
   let activity = realtime.activity ?? []
   let installed = agents.installed ?? []
@@ -224,7 +287,7 @@ face "Central de Gerenciamento de IA" {
   let totalReasoning = num(d.totals.reasoning ?? 0)
   let totalTokens = totalInput + totalOutput + totalReasoning
   let totalCost = num(d.totals.cost ?? 0)
-  let live = directLive != null && directLive.ok == true || realtime.link == "live"
+  let live = directLive != null && directLive.ok == true || bridgeFresh && realtime.link == "live"
   let exchangeRate = currency == "USD" ? 1 : num(fx.rates[currency] ?? 0)
   let costMultiplier = exchangeRate
   let shownCost = totalCost * costMultiplier
@@ -236,13 +299,24 @@ face "Central de Gerenciamento de IA" {
   let diskUsed = num(diskValues[0])
   let diskFree = num(diskValues[1])
   let diskPercent = num(replace(diskValues[2] ?? "", "%", ""))
-  let thermalRows = lines(thermalInfo ?? "").map(l => {name: words(l)[0], raw: num(words(l)[1])}).filter(t => t.raw != null).map(t => {name: t.name, celsius: t.raw > 1000 ? t.raw / 1000 : t.raw})
+  let diskCategories = lines(diskBreakdown ?? "").map(l => {p: split(l, "|")}).filter(x => len(x.p) >= 2 && num(x.p[1]) != null).map(x => {name: x.p[0], size: max(num(x.p[1]), 0)})
+  let gpuPrevious = prev(gpuInfo)
+  let gpuBefore = words(gpuPrevious ?? "")
+  let gpuNow = words(gpuInfo ?? "")
+  let gpuBusyDelta = num(gpuNow[1]) - num(gpuBefore[1])
+  let gpuTotalDelta = num(gpuNow[2]) - num(gpuBefore[2])
+  let gpuPercent = gpuNow[0] == "percent" ? clamp(num(replace(gpuNow[1] ?? "", "%", "")), 0, 100) : gpuNow[0] == "ticks" && gpuTotalDelta > 0 && gpuBusyDelta >= 0 ? clamp(gpuBusyDelta / gpuTotalDelta * 100, 0, 100) : null
   let cpuPrevious = prev(cpuTicks)
   let cpuBefore = words(cpuPrevious ?? "")
   let cpuAfter = words(cpuTicks ?? "")
   let cpuDelta = num(cpuAfter[1]) - num(cpuBefore[1])
   let cpuUsage = cpuDelta > 0 ? clamp((num(cpuAfter[0]) - num(cpuBefore[0])) / cpuDelta * 100, 0, 100) : null
   let cpuHistory = history(cpuUsage, 60)
+  let coreTicksPrevious = prev(coreTicks)
+  let coreCurrent = lines(coreTicks ?? "").map(l => {w: words(l)}).filter(x => len(x.w) >= 3).map(x => {id: x.w[0], busy: num(x.w[1]), total: num(x.w[2])})
+  let corePrevious = lines(coreTicksPrevious ?? "").map(l => {w: words(l)}).filter(x => len(x.w) >= 3).map(x => {id: x.w[0], busy: num(x.w[1]), total: num(x.w[2])})
+  let coreUsageRows = coreCurrent.map(c => {old: corePrevious.find(p => p.id == c.id), busy: c.busy, total: c.total, id: c.id}).filter(c => c.old != null && c.total > c.old.total).map(c => {id: c.id, percent: clamp((c.busy - c.old.busy) / (c.total - c.old.total) * 100, 0, 100)})
+  let gpuHistory = history(gpuPercent, 60)
   let memoryPercent = sys.memory ? sys.memory.used / max(sys.memory.total, 1) * 100 : null
   let memoryHistory = history(memoryPercent, 60)
   let storagePercent = sys.storage ? sys.storage.used / max(sys.storage.total, 1) * 100 : null
@@ -257,23 +331,40 @@ face "Central de Gerenciamento de IA" {
   let swapUsed = num(swapData[3])
   let swapPercent = swapTotal > 0 ? swapUsed / swapTotal * 100 : 0
   let swapHistory = history(swapPercent, 60)
-  let batteryTemp = bat.temp
+  let hardwareMetrics = [cpuUsage, memoryPercent, gpuPercent].filter(x => x != null)
+  let hardwareEffort = len(hardwareMetrics) > 0 ? sum(hardwareMetrics) / len(hardwareMetrics) : null
+  let hardwareHistory = history(hardwareEffort, 60)
+  let hardwareTint = hardwareEffort == null ? muted : hardwareEffort >= 80 ? red : hardwareEffort >= 60 ? yellow : hardwareEffort >= 35 ? accent : green
   let selectedModel = spendModel == "" ? null : find(byModel, x => x.model == spendModel)
+  let openaiUsageRows = flatten((openaiUsage.data ?? []).map(b => (b.results ?? []).map(r => {model: r.model, input: num(r.input_tokens) ?? 0, output: num(r.output_tokens) ?? 0, requests: num(r.num_model_requests) ?? 0})))
+  let openaiCostRows = flatten((openaiCosts.data ?? []).map(b => (b.results ?? []).map(r => {model: r.model, cost: num(r.amount.value) ?? 0, currency: r.amount.currency ?? "usd"})))
+  let anthropicUsageRows = (anthropicUsage.data ?? []).map(r => {model: r.group.model, input: (num(r.usage.uncached_input_tokens) ?? 0) + (num(r.usage.cache_creation.ephemeral_1h_input_tokens) ?? 0) + (num(r.usage.cache_creation.ephemeral_5m_input_tokens) ?? 0), cached: num(r.usage.cache_read_input_tokens) ?? 0, output: num(r.usage.output_tokens) ?? 0, requests: num(r.usage.requests) ?? 0})
+  let anthropicCostRows = (anthropicCosts.data ?? []).map(r => {model: r.group.model, cost: (num(r.cost.amount) ?? 0) / 100, currency: r.cost.currency ?? "USD"})
+  let selectedOpenAIUsage = selectedModel == null ? [] : openaiUsageRows.filter(x => x.model == selectedModel.model)
+  let selectedOpenAICost = selectedModel == null ? [] : openaiCostRows.filter(x => x.model == selectedModel.model)
+  let selectedAnthropicUsage = selectedModel == null ? [] : anthropicUsageRows.filter(x => x.model == selectedModel.model)
+  let selectedAnthropicCost = selectedModel == null ? [] : anthropicCostRows.filter(x => x.model == selectedModel.model)
+  let openaiModelNames = unique(openaiUsageRows.map(x => x.model).filter(x => x != null && x != ""))
+  let anthropicModelNames = unique(anthropicUsageRows.map(x => x.model).filter(x => x != null && x != ""))
+  let openrouterRemaining = openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? (openrouterKeyInfo.out.data.effective_budget != null ? num(openrouterKeyInfo.out.data.effective_budget.remaining_usd) : num(openrouterKeyInfo.out.data.limit_remaining)) : null
   let maxDayTokens = max(daily.map(x => num(x.tokens))) ?? 1
   let selectedDailyBase = daily.take(7).reverse()
   let selectedDaily = spendModel == "" ? selectedDailyBase : selectedDailyBase.map(day => merge(day, {tokens: sum(dailyByModel.filter(x => x.day == day.day && x.model == spendModel).map(x => num(x.tokens))) ?? 0}))
   let expandedDailyBase = daily.take(chartDays).reverse()
   let expandedDaily = spendModel == "" ? expandedDailyBase : expandedDailyBase.map(day => merge(day, {tokens: sum(dailyByModel.filter(x => x.day == day.day && x.model == spendModel).map(x => num(x.tokens))) ?? 0}))
   let maxSelectedDayTokens = max(selectedDaily.map(x => num(x.tokens))) ?? 1
-  let orchestrator = bridgeSessions.find(s => any(bridgeSessions, c => c.parentID == s.id)) ?? bridgeSessions[0]
-  let subagents = orchestrator == null ? [] : bridgeSessions.filter(s => s.parentID == orchestrator.id).sortBy(s => -(s.updated ?? 0)).take(8)
-  let recentActivity = activity.sortBy(e => -(e.time ?? 0)).take(8)
-  let networkAgentRows = max(ceil(len(subagents) / 3), 1)
-  let networkToolY = 154 + networkAgentRows * 62
+  let rootCandidates = bridgeSessions.filter(s => s.parentID == null || !any(bridgeSessions, p => p.id == s.parentID))
+  let orchestrator = rootCandidates.find(s => any(bridgeSessions, c => c.parentID == s.id)) ?? rootCandidates[0] ?? bridgeSessions[0]
+  let subagents = bridgeSessions.filter(s => s.id != orchestrator.id && s.parentID != null && (s.status == "busy" || s.status == "running")).sortBy(s => num(s.depth ?? 1)).take(12)
+  let traceEvents = activity.sortBy(e => -(e.time ?? 0)).take(10)
+  let recentActivity = traceEvents.take(8)
+  let networkAgentRows = clamp(max(subagents.map(s => num(s.depth ?? 1))) ?? 1, 1, 3)
+  let networkToolY = 124 + networkAgentRows * 68 + 16
   let networkToolRows = max(ceil(len(recentActivity) / 3), 1)
-  let networkCanvasHeight = max(320, networkToolY + networkToolRows * 52 + 42)
+  let networkCanvasHeight = max(320, networkToolY + networkToolRows * 52 + 60)
   let cardBg = alpha(background, tileOpacity ?? 0.7)
   let edgeColor = alpha(muted, 0.3)
+  let storagePalette = [accent, cyan, yellow, green, magenta, muted]
 
   component Header(label, note = "") {
     Row {
@@ -298,18 +389,19 @@ face "Central de Gerenciamento de IA" {
   component SystemMetric(id, title, value, subtitle, percent, tint, samples = null, samplesMax = 100) {
     Column {
       weight: 1
-      gap: 6
-      padding: 10
+      gap: 8
+      padding: [11, 10]
       background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor
       radius: 14 * corners
       onTap: systemDetail = systemDetail == id ? "" : id
-      Row { fill: width; align: center
+      Row { fill: width; align: center; gap: 6
         Text { text: title; style: label; color: accent; weight: 1; maxLines: 1 }
         Text { text: value; style: label; color: tint; align: end; maxLines: 1 }
       }
       Text { text: subtitle; style: small; color: muted; maxLines: 1 }
-      if percent != null { Progress { value: percent; max: 100; color: tint; track: alpha(foreground, 0.12); height: 6; fill: width; animate value: spring() } } else { Spacer { height: 6 } }
-      if samples != null { Sparkline { values: samples; min: 0; max: samplesMax; color: tint; area: true; fill: width; height: 36 } } else { Spacer { height: 36 } }
+      if percent != null { Progress { value: percent; max: 100; color: tint; track: alpha(foreground, 0.12); height: 5; fill: width; animate value: spring() } } else { Spacer { height: 5 } }
+      Spacer { weight: 1 }
+      if samples != null { Sparkline { values: samples; min: 0; max: samplesMax; color: tint; area: false; fill: width; height: 34 } } else { Spacer { height: 34 } }
     }
   }
 
@@ -409,6 +501,11 @@ face "Central de Gerenciamento de IA" {
           }
           Text { text: isEnglish ? "Data from Android and local OpenCode. Tap a card for its context." : "Dados do Android e do OpenCode local. Toque em um cartão para ver o contexto."; style: small; color: muted; maxLines: 2 }
         }
+        Column { fill: width; gap: 6; padding: [10, 10]; background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor; radius: 14 * corners
+          Row { fill: width; align: center; Text { text: isEnglish ? "LIVE HARDWARE EFFORT" : "ESFORÇO DO HARDWARE AO VIVO"; style: label; color: accent; weight: 1 }; Text { text: hardwareEffort == null ? "—" : "${round(hardwareEffort)}%"; style: label; color: hardwareTint } }
+          Sparkline { values: hardwareHistory; min: 0; max: 100; color: hardwareTint; area: true; fill: width; height: 34 }
+          Text { text: isEnglish ? "Mean of available CPU, RAM and GPU metrics · every 2s" : "Média das métricas disponíveis de CPU, RAM e GPU · a cada 2 s"; style: small; color: muted; maxLines: 1 }
+        }
         if overviewFocus != "resumo" {
           Column { fill: width; gap: 5; padding: [9, 9]; background: alpha(accent, 0.12); radius: 14 * corners
             Text { text: "${isEnglish ? 'DETAIL' : 'DETALHE'} · ${overviewFocus}"; style: label; color: accent }
@@ -489,6 +586,19 @@ face "Central de Gerenciamento de IA" {
               Card { label: isEnglish ? "cache write" : "gravação em cache"; value: fmtNum(selectedModel.cacheWrite, {compact: true}); tint: muted; weight: 1 }
               Card { label: "custo (${currency})"; value: currency != "USD" && exchangeRate <= 0 ? "câmbio indisponível" : fmtNum(selectedModel.cost * costMultiplier, 2); tint: selectedModel.cost > 0 ? green : muted; weight: 1 }
             }
+            Column { fill: width; gap: 5; padding: [8, 8]; background: cardBg; radius: 10 * corners
+              Text { text: isEnglish ? "PROVIDER USAGE / QUOTA · last 30 days" : "USO / QUOTA DO PROVEDOR · últimos 30 dias"; style: label; color: accent }
+              if lower(selectedModel.provider ?? "") == "openai" {
+                Text { text: len(selectedOpenAIUsage) > 0 ? "${selectedModel.model}: ${fmtNum(sum(selectedOpenAIUsage.map(x => x.input + x.output)), {compact: true})} API tokens · ${fmtNum(sum(selectedOpenAIUsage.map(x => x.requests)))} requests" : (openaiKey == null ? (isEnglish ? "Connect an OpenAI Admin key in Settings for provider-reported usage." : "Vincule uma chave Admin da OpenAI em Configurações para consultar o uso do provedor.") : (isEnglish ? "No provider usage row for this model or the key lacks analytics permission." : "Sem dados deste modelo ou a chave não tem permissão de analytics.")); style: small; color: foreground; maxLines: 2 }
+                Text { text: len(selectedOpenAICost) > 0 ? "${fmtNum(sum(selectedOpenAICost.map(x => x.cost)), 4)} USD · ${isEnglish ? 'provider reported' : 'informado pelo provedor'}" : (isEnglish ? "Remaining quota is not exposed by the OpenAI usage endpoint." : "O endpoint de uso da OpenAI não informa quota restante."); style: small; color: muted; maxLines: 2 }
+              } else if lower(selectedModel.provider ?? "") == "anthropic" {
+                Text { text: len(selectedAnthropicUsage) > 0 ? "${selectedModel.model}: ${fmtNum(sum(selectedAnthropicUsage.map(x => x.input + x.cached + x.output)), {compact: true})} API tokens · ${fmtNum(sum(selectedAnthropicUsage.map(x => x.requests)))} requests" : (anthropicKey == null ? (isEnglish ? "Connect an Anthropic analytics key in Settings." : "Vincule uma chave de analytics Anthropic em Configurações.") : (isEnglish ? "No provider usage row for this model or analytics permission is missing." : "Sem dados deste modelo ou falta permissão de analytics.")); style: small; color: foreground; maxLines: 2 }
+                Text { text: len(selectedAnthropicCost) > 0 ? "${fmtNum(sum(selectedAnthropicCost.map(x => x.cost)), 4)} USD · ${isEnglish ? 'reported cost' : 'custo informado'}" : (isEnglish ? "Anthropic does not report a remaining per-model quota here." : "A Anthropic não informa quota restante por modelo neste endpoint."); style: small; color: muted; maxLines: 2 }
+              } else if lower(selectedModel.provider ?? "") == "openrouter" && openrouterKeyInfo != null && openrouterKeyInfo.code == 200 {
+                Text { text: "${isEnglish ? 'Shared OpenRouter key usage' : 'Uso compartilhado da chave OpenRouter'}: ${fmtNum(openrouterKeyInfo.out.data.usage_monthly, 2)} USD · ${isEnglish ? 'effective remaining' : 'restante efetivo'}: ${openrouterRemaining == null ? (isEnglish ? 'no key budget' : 'sem limite de chave') : fmtNum(openrouterRemaining, 2) + ' USD'}"; style: small; color: foreground; maxLines: 2 }
+                Text { text: isEnglish ? "This credit allowance is shared across models, not a per-model quota." : "Esta franquia é compartilhada entre modelos; não é quota individual por modelo."; style: small; color: muted; maxLines: 2 }
+              } else { Text { text: isEnglish ? "No connected API can be attributed to this model's recorded provider. Per-model remaining quota is not universally available." : "Nenhuma API vinculada pode ser atribuída ao provedor registrado deste modelo. Quota restante por modelo não é um dado universal."; style: small; color: muted; maxLines: 2 }; if openrouterKeyInfo != null && openrouterKeyInfo.code == 200 { Text { text: "OpenRouter · ${fmtNum(openrouterKeyInfo.out.data.usage_monthly, 2)} USD ${isEnglish ? 'used this month across the key' : 'usados neste mês na chave inteira'} · ${openrouterRemaining == null ? (isEnglish ? 'no key budget' : 'sem limite de chave') : fmtNum(openrouterRemaining, 2) + ' USD remaining'}"; style: small; color: muted; maxLines: 2 } } }
+            }
             Canvas {
               fill: width
               height: 100
@@ -497,20 +607,20 @@ face "Central de Gerenciamento de IA" {
               let b = selectedModel.output / total * (width - 20)
               let c = selectedModel.reasoning / total * (width - 20)
               rect(10, 25, a, 20, radius: 14 * corners, fill: accent)
-              rect(10 + a, 25, b, 20, radius: 14 * corners, fill: accent)
-              rect(10 + a + b, 25, c, 20, radius: 14 * corners, fill: accent)
+              rect(10 + a, 25, b, 20, radius: 14 * corners, fill: magenta)
+              rect(10 + a + b, 25, c, 20, radius: 14 * corners, fill: cyan)
               text(isEnglish ? "input" : "entrada", 10, 70, size: 10, color: accent)
-              text(isEnglish ? "output" : "saída", width / 2, 70, size: 10, color: accent, align: center)
-              text(isEnglish ? "reasoning" : "raciocínio", width - 10, 70, size: 10, color: accent, align: end)
+              text(isEnglish ? "output" : "saída", width / 2, 70, size: 10, color: magenta, align: center)
+              text(isEnglish ? "reasoning" : "raciocínio", width - 10, 70, size: 10, color: cyan, align: end)
             }
             Text { text: "${isEnglish ? 'agents' : 'agentes'}: ${len(selectedModel.agents) == 0 ? (isEnglish ? 'unavailable' : 'indisponível') : join(selectedModel.agents, ', ')}"; style: small; color: muted; maxLines: 2 }
             Text { text: "${isEnglish ? 'first use' : 'primeiro uso'}: ${selectedModel.firstCreated == null ? (isEnglish ? 'unavailable' : 'indisponível') : fmtTime(selectedModel.firstCreated / 1000, 'dd/MM HH:mm')} · ${isEnglish ? 'last use' : 'último uso'}: ${selectedModel.lastUpdated == null ? (isEnglish ? 'unavailable' : 'indisponível') : fmtTime(selectedModel.lastUpdated / 1000, 'dd/MM HH:mm')}"; style: small; color: muted; maxLines: 2 }
           }
         }
       } else if tab == 3 {
-        Header { label: isEnglish ? "AI NETWORK" : "REDE DE IA"; note: isEnglish ? "observable execution" : "execução observável em tempo real" }
+        Header { label: isEnglish ? "AGENT WORKFLOW" : "FLUXO DE AGENTES"; note: isEnglish ? "live tasks · active agents · models" : "tarefas ao vivo · agentes ativos · modelos" }
         Row { fill: width; gap: 4
-          for name, i in (isEnglish ? ["office", "execution trace", "branches"] : ["escritório", "rastro de execução", "ramificações"]) {
+          for name, i in (isEnglish ? ["agent flow", "execution trace", "task tree"] : ["fluxo de agentes", "rastro de execução", "árvore de tarefas"]) {
             Box { weight: 1; height: 34; radius: 14 * corners; background: networkMode == i ? accent : alpha(surface, 0.72); align: center; onTap: networkMode = i
               Text { text: name; fontSize: 9; maxLines: 1; align: center; color: networkMode == i ? color0 : foreground }
             }
@@ -524,53 +634,70 @@ face "Central de Gerenciamento de IA" {
             radius: 14 * corners
             Canvas {
               fill: width
-             height: networkCanvasHeight
-              onTap: networkSelection = (networkSelection + 1) % max(len(activity), 1)
-               let rootW = min(width * 0.52, 196)
+              height: networkCanvasHeight
+              onTap: networkSelection = (networkSelection + 1) % max(len(recentActivity), 1)
+              let rootW = min(width * 0.62, 232)
               let rootX = (width - rootW) / 2
-              let rootStatus = orchestrator == null ? "idle" : orchestrator.status ?? "idle"
-              let rootTint = rootStatus == "error" || rootStatus == "failed" ? red : rootStatus == "waiting" || rootStatus == "pending" || rootStatus == "approval" || rootStatus == "requires_approval" ? yellow : rootStatus == "running" || rootStatus == "busy" ? green : rootStatus == "completed" || rootStatus == "success" || rootStatus == "done" ? accent : muted
-              let rootLabel = rootStatus == "error" || rootStatus == "failed" ? (isEnglish ? "ERROR" : "ERRO") : rootStatus == "waiting" || rootStatus == "pending" || rootStatus == "approval" || rootStatus == "requires_approval" ? (isEnglish ? "AWAITING APPROVAL" : "AGUARDANDO APROVAÇÃO") : rootStatus == "running" || rootStatus == "busy" ? (isEnglish ? "RUNNING" : "EXECUTANDO") : rootStatus == "completed" || rootStatus == "success" || rootStatus == "done" ? (isEnglish ? "COMPLETED" : "CONCLUÍDO") : (isEnglish ? "IDLE" : "OCIOSO")
-              let rootRunning = rootStatus == "running" || rootStatus == "busy"
+              let rootHasLiveChildren = orchestrator != null && any(subagents, s => s.parentID == orchestrator.id)
+              let rootTint = rootHasLiveChildren || orchestrator.status == "running" || orchestrator.status == "busy" ? green : muted
               if orchestrator {
-                 rect(rootX, 16, rootW, 48, radius: 12 * corners, fill: alpha(rootTint, 0.18), stroke: rootTint, width: rootRunning ? 2 : 1)
-                 text("${isEnglish ? 'ORCHESTRATOR' : 'ORQUESTRADOR'} · ${rootLabel}", width / 2, 32, size: 8, align: center, color: rootTint)
-                 text(sub(orchestrator.title ?? "sessão principal", 0, 24), width / 2, 50, size: 8, align: center, color: foreground)
+                rect(rootX, 14, rootW, 52, radius: 12 * corners, fill: alpha(rootTint, 0.14), stroke: rootTint, width: rootHasLiveChildren ? 2 : 1)
+                text("${isEnglish ? 'COORDINATOR' : 'COORDENADOR'} · ${orchestrator.agent ?? (isEnglish ? 'agent' : 'agente')}", width / 2, 31, size: 8, align: center, color: rootTint)
+                text(sub(orchestrator.model ?? (isEnglish ? 'model unavailable' : 'modelo indisponível'), 0, 26), width / 2, 50, size: 8, align: center, color: foreground)
               }
+              line(width / 2, 66, width / 2, 78, stroke: alpha(accent, 0.7), width: 1.5)
+              rect(width * 0.22, 78, width * 0.56, 28, radius: 8 * corners, fill: alpha(accent, 0.12), stroke: alpha(accent, 0.6), width: 1)
+              text(isEnglish ? "AI TASK ORCHESTRATION" : "ORQUESTRAÇÃO DE TAREFAS IA", width / 2, 92, size: 8, align: center, color: accent)
               for child, c in subagents {
-                 let cols = min(len(subagents), 3)
-                 let gap = 8
-                 let childW = min(112, (width - 24 - gap * (cols - 1)) / max(cols, 1))
-                 let cx = (width - cols * childW - (cols - 1) * gap) / 2 + (c % cols) * (childW + gap) + childW / 2
-                 let cy = 119 + floor(c / cols) * 68
-                let childStatus = child.status ?? "idle"
-                let childTint = childStatus == "error" || childStatus == "failed" ? red : childStatus == "waiting" || childStatus == "pending" || childStatus == "approval" || childStatus == "requires_approval" ? yellow : childStatus == "running" || childStatus == "busy" ? green : childStatus == "completed" || childStatus == "success" || childStatus == "done" ? accent : muted
-                let childLabel = childStatus == "error" || childStatus == "failed" ? (isEnglish ? "ERROR" : "ERRO") : childStatus == "waiting" || childStatus == "pending" || childStatus == "approval" || childStatus == "requires_approval" ? (isEnglish ? "WAITING APPROVAL" : "AGUARDANDO APROVAÇÃO") : childStatus == "running" || childStatus == "busy" ? (isEnglish ? "RUNNING" : "EXECUTANDO") : childStatus == "completed" || childStatus == "success" || childStatus == "done" ? (isEnglish ? "COMPLETED" : "CONCLUÍDO") : (isEnglish ? "IDLE" : "OCIOSO")
-                let childRunning = childStatus == "running" || childStatus == "busy"
-                 line(width / 2, 64, cx, cy - 15, stroke: alpha(childTint, 0.85), width: childRunning ? 2 : 1)
-                 rect(cx - childW / 2, cy - 20, childW, 40, radius: 10 * corners, fill: alpha(childTint, 0.15), stroke: childTint, width: childRunning ? 2 : 1)
-                 text(childLabel, cx, cy - 7, size: 7, align: center, color: childTint)
-                 text("${isEnglish ? 'SUBAGENT' : 'SUBAGENTE'} · ${sub(child.agent ?? (isEnglish ? 'agent' : 'agente'), 0, 8)}", cx, cy + 9, size: 7, align: center, color: foreground)
+                let depth = clamp(num(child.depth ?? 1), 1, 3)
+                let peers = subagents.filter(s => clamp(num(s.depth ?? 1), 1, 3) == depth)
+                let peerIndex = peers.map(s => s.id).indexOf(child.id)
+                let cols = min(len(peers), 3)
+                let gap = 8
+                let nodeW = min(128, (width - 24 - gap * (cols - 1)) / max(cols, 1))
+                let cx = (width - cols * nodeW - (cols - 1) * gap) / 2 + (peerIndex % cols) * (nodeW + gap) + nodeW / 2
+                let cy = 126 + (depth - 1) * 68
+                let parentPeers = subagents.filter(s => clamp(num(s.depth ?? 1), 1, 3) == depth - 1)
+                let parentIndex = parentPeers.map(s => s.id).indexOf(child.parentID)
+                let parentCols = min(len(parentPeers), 3)
+                let parentW = min(128, (width - 24 - gap * (parentCols - 1)) / max(parentCols, 1))
+                let parentX = depth == 1 || parentIndex < 0 ? width / 2 : (width - parentCols * parentW - (parentCols - 1) * gap) / 2 + (parentIndex % parentCols) * (parentW + gap) + parentW / 2
+                let parentY = depth == 1 ? 106 : 126 + (depth - 2) * 68 + 27
+                let nodeTint = child.status == "error" || child.status == "failed" ? red : child.status == "waiting" || child.status == "pending" || child.status == "approval" || child.status == "requires_approval" ? yellow : green
+                line(parentX, parentY, cx, cy - 27, stroke: alpha(nodeTint, 0.72), width: 1.5)
+                rect(cx - nodeW / 2, cy - 27, nodeW, 54, radius: 10 * corners, fill: alpha(nodeTint, 0.12), stroke: nodeTint, width: 1.5)
+                text("${isEnglish ? 'TASK' : 'TAREFA'} · ${sub(child.agent ?? (isEnglish ? 'agent' : 'agente'), 0, 12)}", cx, cy - 14, size: 7, align: center, color: foreground)
+                text(sub(child.model ?? (isEnglish ? 'model unavailable' : 'modelo indisponível'), 0, 18), cx, cy + 1, size: 6, align: center, color: accent)
+                text(isEnglish ? "RUNNING" : "EXECUTANDO", cx, cy + 17, size: 6, align: center, color: nodeTint)
               }
-               let toolY = networkToolY
-               text(isEnglish ? "EXECUTION / TOOLS" : "EXECUÇÃO / FERRAMENTAS", width / 2, toolY - 36, size: 9, align: center, color: accent)
+              let toolY = networkToolY
+              if len(recentActivity) == 0 { text(isEnglish ? "No recent tool activity" : "Sem atividade recente de ferramentas", width / 2, toolY + 20, size: 9, align: center, color: muted) }
               for e, i in recentActivity {
-                 let cols = min(len(recentActivity), 3)
-                 let gap = 8
-                 let toolW = min(112, (width - 24 - gap * (cols - 1)) / max(cols, 1))
-                 let ex = (width - cols * toolW - (cols - 1) * gap) / 2 + (i % cols) * (toolW + gap) + toolW / 2
-                 let ey = toolY + floor(i / cols) * 52
-                let eventTint = e.status == "error" || e.status == "failed" ? red : e.status == "waiting" || e.status == "pending" || e.status == "approval" || e.status == "requires_approval" ? yellow : e.status == "running" || e.status == "busy" ? green : e.status == "completed" || e.status == "success" || e.status == "done" ? accent : muted
-                let eventLabel = e.status == "error" || e.status == "failed" ? (isEnglish ? "ERROR" : "ERRO") : e.status == "waiting" || e.status == "pending" || e.status == "approval" || e.status == "requires_approval" ? (isEnglish ? "WAITING APPROVAL" : "AGUARDANDO APROVAÇÃO") : e.status == "running" || e.status == "busy" ? (isEnglish ? "RUNNING" : "EXECUTANDO") : e.status == "completed" || e.status == "success" || e.status == "done" ? (isEnglish ? "COMPLETED" : "CONCLUÍDO") : (isEnglish ? "IDLE" : "OCIOSO")
-               line(width / 2, toolY - 28, ex, ey - 18, stroke: alpha(eventTint, 0.55), width: 1)
-                 rect(ex - toolW / 2, ey - 18, toolW, 36, radius: 9 * corners, fill: alpha(eventTint, 0.15), stroke: eventTint, width: e.status == "running" ? 2 : 1)
-                 text(sub(e.name ?? (isEnglish ? "tool" : "ferramenta"), 0, 12), ex, ey - 4, size: 7, align: center, color: foreground)
-                 text(eventLabel, ex, ey + 10, size: 6, align: center, color: eventTint)
+                let cols = min(len(recentActivity), 3)
+                let gap = 8
+                let toolW = min(128, (width - 24 - gap * (cols - 1)) / max(cols, 1))
+                let ex = (width - cols * toolW - (cols - 1) * gap) / 2 + (i % cols) * (toolW + gap) + toolW / 2
+                let ey = toolY + 15 + floor(i / cols) * 52
+                let eventTint = e.status == "error" || e.status == "failed" ? red : e.status == "waiting" || e.status == "pending" || e.status == "approval" || e.status == "requires_approval" ? yellow : e.status == "completed" || e.status == "success" || e.status == "done" ? accent : green
+                let owner = subagents.find(s => s.id == e.session)
+                let ownerDepth = owner == null ? 0 : clamp(num(owner.depth ?? 1), 1, 3)
+                let ownerPeers = subagents.filter(s => clamp(num(s.depth ?? 1), 1, 3) == ownerDepth)
+                let ownerIndex = ownerPeers.map(s => s.id).indexOf(e.session)
+                let ownerCols = min(len(ownerPeers), 3)
+                let ownerW = min(128, (width - 24 - 8 * (ownerCols - 1)) / max(ownerCols, 1))
+                let ownerX = owner == null || ownerIndex < 0 ? width / 2 : (width - ownerCols * ownerW - 8 * (ownerCols - 1)) / 2 + (ownerIndex % ownerCols) * (ownerW + 8) + ownerW / 2
+                let ownerY = owner == null ? 106 : 126 + (ownerDepth - 1) * 68 + 27
+                line(ownerX, ownerY, ex, ey - 18, stroke: alpha(eventTint, 0.52), width: 1)
+                rect(ex - toolW / 2, ey - 18, toolW, 36, radius: 9 * corners, fill: alpha(eventTint, 0.10), stroke: eventTint, width: i == networkSelection % max(len(recentActivity), 1) ? 2 : 1)
+                text(sub(e.name ?? (isEnglish ? "tool" : "ferramenta"), 0, 14), ex, ey - 5, size: 7, align: center, color: foreground)
+                text(sub(e.agent ?? (isEnglish ? "agent" : "agente"), 0, 12), ex, ey + 9, size: 6, align: center, color: eventTint)
               }
-              text(isEnglish ? "${len(active)} active sessions · ${len(bridgeSessions)} graph sessions · ${len(activity)} events" : "${len(active)} sessões ativas · ${len(bridgeSessions)} sessões no grafo · ${len(activity)} eventos", width / 2, height - 10, size: 9, align: center, color: accent)
+              rect(width * 0.20, toolY - 42, width * 0.60, 20, radius: 5 * corners, fill: cardBg)
+              text(isEnglish ? "RECENT TOOL ACTIVITY" : "ATIVIDADE RECENTE DE FERRAMENTAS", width / 2, toolY - 32, size: 8, align: center, color: accent)
+              text(isEnglish ? "${len(active)} active tasks · ${len(subagents)} agents · ${len(recentActivity)} tool events" : "${len(active)} tarefas ativas · ${len(subagents)} agentes · ${len(recentActivity)} eventos de ferramentas", width / 2, height - 10, size: 8, align: center, color: muted)
             }
           }
-          Text { text: isEnglish ? "Observed nodes: orchestrator → subagents → tools" : "Nós observáveis: orquestrador → subagentes → ferramentas"; style: small; color: accent; align: center; fill: width }
+          Text { text: isEnglish ? "Coordinator → task orchestration → active agents → tools" : "Coordenador → orquestração de tarefas → agentes ativos → ferramentas"; style: small; color: accent; align: center; fill: width; maxLines: 2 }
            Row { fill: width; gap: 16; align: center
              Spacer { weight: 1 }
              Text { text: isEnglish ? "● running" : "● executando"; style: small; color: green }
@@ -585,26 +712,26 @@ face "Central de Gerenciamento de IA" {
             padding: [10, 8]
             background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor;
             radius: 14 * corners
-            Header { label: isEnglish ? "EXECUTION TRACE" : "RASTRO DE EXECUÇÃO"; note: "${len(activity)} ${isEnglish ? 'events' : 'eventos'}" }
+            Header { label: isEnglish ? "EXECUTION TRACE" : "RASTRO DE EXECUÇÃO"; note: "${len(traceEvents)} ${isEnglish ? 'events' : 'eventos'}" }
             Canvas {
               fill: width
-              height: 390
-              onTap: networkSelection = (networkSelection + 1) % max(len(activity), 1)
+              height: 430
+              onTap: networkSelection = (networkSelection + 1) % max(len(traceEvents), 1)
               line(20, 20, 20, height - 20, stroke: alpha(accent, 0.65), width: 2)
-              for e, i in activity.take(10) {
-                let y = 30 + i * min((height - 60) / max(len(activity.take(10)), 1), 34)
-                let tint = e.status == "error" || e.status == "failed" ? red : e.status == "waiting" || e.status == "pending" || e.status == "approval" || e.status == "requires_approval" ? yellow : e.status == "running" || e.status == "busy" ? green : e.status == "completed" || e.status == "success" || e.status == "done" ? accent : muted
+              for e, i in traceEvents {
+                let y = 30 + i * min((height - 60) / max(len(traceEvents), 1), 38)
+                let tint = e.status == "error" || e.status == "failed" ? red : e.status == "waiting" || e.status == "pending" || e.status == "approval" || e.status == "requires_approval" ? yellow : e.status == "running" || e.status == "busy" || e.status == "streaming" ? green : e.status == "completed" || e.status == "success" || e.status == "done" ? accent : muted
                 rect(31, y - 16, width - 43, 32, radius: 14 * corners, fill: alpha(tint, 0.10), stroke: tint, width: i == networkSelection ? 2 : 1)
-                text("${e.status == 'error' || e.status == 'failed' ? (isEnglish ? 'ERROR' : 'ERRO') : e.status == 'waiting' || e.status == 'pending' || e.status == 'approval' || e.status == 'requires_approval' ? (isEnglish ? 'WAITING APPROVAL' : 'AGUARDANDO APROVAÇÃO') : e.status == 'running' || e.status == 'busy' ? (isEnglish ? 'RUNNING' : 'EXECUTANDO') : e.status == 'completed' || e.status == 'success' || e.status == 'done' ? (isEnglish ? 'COMPLETED' : 'CONCLUÍDO') : (isEnglish ? 'IDLE' : 'OCIOSO')}  ·  ${e.name ?? (isEnglish ? 'tool' : 'ferramenta')}", 38, y - 5, size: 10, color: tint)
-                text(sub(e.detail ?? e.title ?? "sem detalhes", 0, 52), 38, y + 10, size: 8, color: muted)
+                text("${e.status == 'error' || e.status == 'failed' ? (isEnglish ? 'ERROR' : 'ERRO') : e.status == 'waiting' || e.status == 'pending' || e.status == 'approval' || e.status == 'requires_approval' ? (isEnglish ? 'WAITING APPROVAL' : 'AGUARDANDO APROVAÇÃO') : e.status == 'running' || e.status == 'busy' || e.status == 'streaming' ? (isEnglish ? 'RUNNING' : 'EXECUTANDO') : e.status == 'completed' || e.status == 'success' || e.status == 'done' ? (isEnglish ? 'COMPLETED' : 'CONCLUÍDO') : (isEnglish ? 'IDLE' : 'OCIOSO')}  ·  ${e.name ?? (isEnglish ? 'tool' : 'ferramenta')}", 38, y - 5, size: 10, color: tint)
+                text("${e.agent ?? 'agent'} · ${sub(e.model ?? (isEnglish ? 'model unavailable' : 'modelo indisponível'), 0, 24)} · ${fmtTime(e.time ?? 0, 'HH:mm:ss')}", 38, y + 10, size: 8, color: muted)
               }
-              if len(activity) == 0 { text(isEnglish ? "No execution events to show" : "Nenhum evento de execução para mostrar", width / 2, height / 2, size: 12, align: center, color: muted) }
+              if len(traceEvents) == 0 { text(isEnglish ? "No live execution events" : "Nenhum evento de execução ao vivo", width / 2, height / 2, size: 12, align: center, color: muted) }
             }
-            if len(activity) > 0 {
-              let selectedEvent = activity[min(networkSelection, len(activity) - 1)]
+            if len(traceEvents) > 0 {
+              let selectedEvent = traceEvents[min(networkSelection, len(traceEvents) - 1)]
               Column { gap: 2; padding: [7, 8]; background: alpha(accent, 0.12); radius: 14 * corners
                 Text { text: "${isEnglish ? 'SELECTED EVENT' : 'EVENTO SELECIONADO'} · ${selectedEvent.name ?? (isEnglish ? 'tool' : 'ferramenta')}"; style: label; color: accent }
-                Text { text: "${selectedEvent.status == 'error' || selectedEvent.status == 'failed' ? (isEnglish ? 'ERROR' : 'ERRO') : selectedEvent.status == 'waiting' || selectedEvent.status == 'pending' || selectedEvent.status == 'approval' || selectedEvent.status == 'requires_approval' ? (isEnglish ? 'WAITING APPROVAL' : 'AGUARDANDO APROVAÇÃO') : selectedEvent.status == 'running' || selectedEvent.status == 'busy' ? (isEnglish ? 'RUNNING' : 'EXECUTANDO') : selectedEvent.status == 'completed' || selectedEvent.status == 'success' || selectedEvent.status == 'done' ? (isEnglish ? 'COMPLETED' : 'CONCLUÍDO') : (isEnglish ? 'IDLE' : 'OCIOSO')} · ${selectedEvent.detail ?? selectedEvent.title ?? (isEnglish ? 'no details' : 'sem detalhes')}"; style: small; color: foreground; maxLines: 2 }
+                Text { text: "${selectedEvent.status == 'error' || selectedEvent.status == 'failed' ? (isEnglish ? 'ERROR' : 'ERRO') : selectedEvent.status == 'waiting' || selectedEvent.status == 'pending' || selectedEvent.status == 'approval' || selectedEvent.status == 'requires_approval' ? (isEnglish ? 'WAITING APPROVAL' : 'AGUARDANDO APROVAÇÃO') : selectedEvent.status == 'running' || selectedEvent.status == 'busy' || selectedEvent.status == 'streaming' ? (isEnglish ? 'RUNNING' : 'EXECUTANDO') : selectedEvent.status == 'completed' || selectedEvent.status == 'success' || selectedEvent.status == 'done' ? (isEnglish ? 'COMPLETED' : 'CONCLUÍDO') : (isEnglish ? 'IDLE' : 'OCIOSO')} · ${selectedEvent.agent ?? (isEnglish ? 'agent' : 'agente')} · ${selectedEvent.model ?? (isEnglish ? 'model unavailable' : 'modelo indisponível')}"; style: small; color: foreground; maxLines: 2 }
               }
             }
             Text { text: isEnglish ? "Tool input and paths are hidden for privacy." : "Entradas e caminhos de ferramentas ficam ocultos por privacidade."; style: small; color: muted; maxLines: 2 }
@@ -615,37 +742,47 @@ face "Central de Gerenciamento de IA" {
             padding: [10, 8]
             background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor;
             radius: 14 * corners
-            Header { label: isEnglish ? "SESSION BRANCHES" : "RAMIFICAÇÕES DE CONVERSA"; note: "${len(bridgeSessions)} ${isEnglish ? 'sessions' : 'sessões'}" }
+            Header { label: isEnglish ? "ACTIVE TASK TREE" : "ÁRVORE DE TAREFAS ATIVAS"; note: "${len(subagents)} ${isEnglish ? 'agents' : 'agentes'}" }
             Canvas {
               fill: width
-              height: 390
+              height: len(subagents) == 0 ? 160 : 94 + networkAgentRows * 68
               onTap: networkSelection = (networkSelection + 1) % max(len(subagents), 1)
+              let rx = width / 2
+              let rootW = min(width * 0.62, 232)
               if orchestrator {
-                let rx = width / 2
-                let rootW = min(width * 0.50, 190)
-                rect(rx - rootW / 2, 20, rootW, 52, radius: 14 * corners, fill: alpha(accent, 0.16), stroke: accent, width: 2)
-                text(isEnglish ? "PRIMARY / ORCHESTRATOR" : "PRINCIPAL / ORQUESTRADOR", rx, 38, size: 9, align: center, color: accent)
-                text(sub(orchestrator.title ?? "sessão principal", 0, 24), rx, 57, size: 8, align: center, color: foreground)
-              for child, c in subagents {
-                  let cols = min(len(subagents), 3)
-                  let gap = 8
-                  let childW = min(112, (width - 24 - gap * (cols - 1)) / max(cols, 1))
-                  let cx = (width - cols * childW - (cols - 1) * gap) / 2 + (c % cols) * (childW + gap) + childW / 2
-                  let cy = 132 + floor(c / cols) * 62
-                  line(rx, 72, cx, cy - 16, stroke: alpha(accent, 0.65), width: 1.5)
-                  let childTint = child.status == "error" || child.status == "failed" ? red : child.status == "waiting" || child.status == "pending" || child.status == "approval" || child.status == "requires_approval" ? yellow : child.status == "running" || child.status == "busy" ? green : child.status == "completed" || child.status == "success" || child.status == "done" ? accent : muted
-                  let childRunning = child.status == "running" || child.status == "busy"
-                  rect(cx - childW / 2, cy - 18, childW, 36, radius: 9 * corners, fill: alpha(childTint, 0.15), stroke: childTint, width: childRunning ? 2 : 1)
-                  text(sub(child.agent ?? (isEnglish ? "subagent" : "subagente"), 0, 10), cx, cy - 5, size: 7, align: center, color: foreground)
-                  text(child.status == "error" || child.status == "failed" ? (isEnglish ? "ERROR" : "ERRO") : child.status == "waiting" || child.status == "pending" || child.status == "approval" || child.status == "requires_approval" ? (isEnglish ? "WAITING APPROVAL" : "AGUARDANDO APROVAÇÃO") : child.status == "running" || child.status == "busy" ? (isEnglish ? "RUNNING" : "EXECUTANDO") : child.status == "completed" || child.status == "success" || child.status == "done" ? (isEnglish ? "COMPLETED" : "CONCLUÍDO") : (isEnglish ? "IDLE" : "OCIOSO"), cx, cy + 9, size: 6, align: center, color: childTint)
-                }
+                let rootTint = any(subagents, s => s.parentID == orchestrator.id) ? green : muted
+                rect(rx - rootW / 2, 18, rootW, 52, radius: 12 * corners, fill: alpha(rootTint, 0.14), stroke: rootTint, width: 1.5)
+                text("${isEnglish ? 'COORDINATOR' : 'COORDENADOR'} · ${orchestrator.agent ?? (isEnglish ? 'agent' : 'agente')}", rx, 35, size: 8, align: center, color: rootTint)
+                text(sub(orchestrator.model ?? (isEnglish ? 'model unavailable' : 'modelo indisponível'), 0, 26), rx, 54, size: 7, align: center, color: foreground)
               }
-              if len(bridgeSessions) == 0 { text(isEnglish ? "No sessions to branch" : "Nenhuma sessão para ramificar", width / 2, height / 2, size: 12, align: center, color: muted) }
+              if len(subagents) == 0 { text(isEnglish ? "No active task branches" : "Nenhuma ramificação ativa", rx, 104, size: 11, align: center, color: muted) }
+              for child, c in subagents {
+                let depth = clamp(num(child.depth ?? 1), 1, 3)
+                let peers = subagents.filter(s => clamp(num(s.depth ?? 1), 1, 3) == depth)
+                let peerIndex = peers.map(s => s.id).indexOf(child.id)
+                let cols = min(len(peers), 3)
+                let gap = 8
+                let nodeW = min(128, (width - 24 - gap * (cols - 1)) / max(cols, 1))
+                let cx = (width - cols * nodeW - (cols - 1) * gap) / 2 + (peerIndex % cols) * (nodeW + gap) + nodeW / 2
+                let cy = 112 + (depth - 1) * 68
+                let parentPeers = subagents.filter(s => clamp(num(s.depth ?? 1), 1, 3) == depth - 1)
+                let parentIndex = parentPeers.map(s => s.id).indexOf(child.parentID)
+                let parentCols = min(len(parentPeers), 3)
+                let parentW = min(128, (width - 24 - gap * (parentCols - 1)) / max(parentCols, 1))
+                let parentX = depth == 1 || parentIndex < 0 ? rx : (width - parentCols * parentW - (parentCols - 1) * gap) / 2 + (parentIndex % parentCols) * (parentW + gap) + parentW / 2
+                let parentY = depth == 1 ? 70 : 112 + (depth - 2) * 68 + 24
+                let tint = child.status == "error" || child.status == "failed" ? red : child.status == "waiting" || child.status == "pending" || child.status == "approval" || child.status == "requires_approval" ? yellow : green
+                line(parentX, parentY, cx, cy - 24, stroke: alpha(tint, 0.7), width: 1.5)
+                rect(cx - nodeW / 2, cy - 24, nodeW, 48, radius: 9 * corners, fill: alpha(tint, 0.12), stroke: tint, width: c == networkSelection % max(len(subagents), 1) ? 2 : 1)
+                text(sub(child.agent ?? (isEnglish ? "subagent" : "subagente"), 0, 14), cx, cy - 12, size: 7, align: center, color: foreground)
+                text(sub(child.model ?? (isEnglish ? "model unavailable" : "modelo indisponível"), 0, 18), cx, cy + 1, size: 6, align: center, color: accent)
+                text(isEnglish ? "ACTIVE" : "ATIVO", cx, cy + 15, size: 6, align: center, color: tint)
+              }
             }
-            Text { text: isEnglish ? "P = primary/orchestrator · S = subagent · use the modes above to inspect" : "P = principal/orquestrador · S = subagente · use os modos acima para inspecionar"; style: small; color: muted; maxLines: 2 }
+            Text { text: isEnglish ? "Only active sessions and their required coordinators are shown. Each node includes its running model." : "Só aparecem sessões ativas e os coordenadores necessários. Cada nó mostra o modelo em execução."; style: small; color: muted; maxLines: 2 }
           }
         }
-        Row { fill: width; gap: 6; Card { label: isEnglish ? "active sessions" : "sessões ativas"; value: fmtNum(len(active)); tint: green; weight: 1 }; Card { label: isEnglish ? "subagents" : "subagentes"; value: fmtNum(len(bridgeSessions.filter(s => s.parentID != null))); tint: accent; weight: 1 }; Card { label: isEnglish ? "events" : "eventos"; value: fmtNum(len(activity)); tint: accent; weight: 1 } }
+        Row { fill: width; gap: 6; Card { label: isEnglish ? "active sessions" : "sessões ativas"; value: fmtNum(len(active)); tint: green; weight: 1 }; Card { label: isEnglish ? "models running" : "modelos em execução"; value: fmtNum(len(unique(active.map(s => s.model).filter(m => m != null && m != "")))); tint: accent; weight: 1 }; Card { label: isEnglish ? "recent activity" : "atividade recente"; value: fmtNum(len(activity)); tint: accent; weight: 1 } }
         Column {
           gap: 8
           padding: [11, 10]
@@ -680,6 +817,29 @@ face "Central de Gerenciamento de IA" {
           Text { text: totalCost == 0 ? (isEnglish ? "OpenCode recorded zero cost in this source" : "OpenCode registrou zero custo nesta fonte") : (isEnglish ? "cost reported by OpenCode" : "custo informado pelo OpenCode"); style: small; color: muted; maxLines: 1 }
           Text { text: isEnglish ? "Not estimated from token counts." : "Não é convertido a partir de tokens."; style: small; color: muted; maxLines: 1 }
           Text { text: isEnglish ? "Codex app usage is not stored in OpenCode SQLite; this amount does not represent a Codex subscription." : "O uso do app Codex não é registrado no SQLite do OpenCode; este valor não representa a assinatura Codex."; style: small; color: yellow; maxLines: 2 }
+        }
+        Column { fill: width; gap: 7; padding: [11, 10]; background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor; radius: 14 * corners
+          Header { label: isEnglish ? "LINKED PROVIDER USAGE / LIMITS" : "USO / LIMITES DAS APIs VINCULADAS"; note: isEnglish ? "last 30 days where available" : "últimos 30 dias quando disponível" }
+          if openrouterKey != null { Text { text: openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? "OpenRouter · ${fmtNum(openrouterKeyInfo.out.data.usage_monthly, 2)} USD ${isEnglish ? 'used this month' : 'usados neste mês'} · ${openrouterRemaining == null ? (isEnglish ? 'no key budget' : 'sem limite de chave') : fmtNum(openrouterRemaining, 2) + ' USD ' + (isEnglish ? 'remaining' : 'restantes')} · ${isEnglish ? 'shared across models' : 'compartilhado entre modelos'}" : "OpenRouter · HTTP ${openrouterKeyInfo.code ?? '…'}"; style: small; color: foreground; maxLines: 2 } }
+          if openaiKey != null {
+            Text { text: "OpenAI · ${isEnglish ? 'usage' : 'uso'} HTTP ${openaiUsage.code ?? '…'} · ${isEnglish ? 'cost' : 'custo'} HTTP ${openaiCosts.code ?? '…'}"; style: small; color: openaiUsage.code == 200 && openaiCosts.code == 200 ? accent : yellow }
+            for modelName in openaiModelNames {
+              let modelUsage = openaiUsageRows.filter(x => x.model == modelName)
+              let modelCost = openaiCostRows.filter(x => x.model == modelName)
+              Text { text: "${modelName} · ${fmtNum(sum(modelUsage.map(x => x.input + x.output)), {compact: true})} tokens · ${fmtNum(sum(modelCost.map(x => x.cost)), 4)} USD"; style: small; color: foreground; maxLines: 1 }
+            }
+            Text { text: isEnglish ? "OpenAI reports model usage/cost, not remaining quota per model." : "OpenAI informa uso/custo por modelo, não quota restante por modelo."; style: small; color: muted; maxLines: 2 }
+          }
+          if anthropicKey != null {
+            Text { text: "Anthropic · ${isEnglish ? 'usage' : 'uso'} HTTP ${anthropicUsage.code ?? '…'} · ${isEnglish ? 'cost' : 'custo'} HTTP ${anthropicCosts.code ?? '…'}"; style: small; color: anthropicUsage.code == 200 && anthropicCosts.code == 200 ? accent : yellow }
+            for modelName in anthropicModelNames {
+              let modelUsage = anthropicUsageRows.filter(x => x.model == modelName)
+              let modelCost = anthropicCostRows.filter(x => x.model == modelName)
+              Text { text: "${modelName} · ${fmtNum(sum(modelUsage.map(x => x.input + x.cached + x.output)), {compact: true})} tokens · ${fmtNum(sum(modelCost.map(x => x.cost)), 4)} USD"; style: small; color: foreground; maxLines: 1 }
+            }
+            Text { text: isEnglish ? "Anthropic reports organization usage/cost by model, but no remaining per-model quota." : "Anthropic informa uso/custo da organização por modelo, mas não quota restante individual."; style: small; color: muted; maxLines: 2 }
+          }
+          if openrouterKey == null && openaiKey == null && anthropicKey == null { Text { text: isEnglish ? "No provider API linked. Configure keys in Settings." : "Nenhuma API vinculada. Configure as chaves em Configurações."; style: small; color: muted } }
         }
         Column {
           gap: 8
@@ -717,21 +877,22 @@ face "Central de Gerenciamento de IA" {
           }
           if selectedModel {
             Text { text: "${isEnglish ? 'selected' : 'selecionado'} · ${selectedModel.model} · ${fmtNum(selectedModel.sessions)} ${isEnglish ? 'sessions' : 'sessões'}"; style: small; color: accent; maxLines: 1 }
+            Text { text: lower(selectedModel.provider ?? "") == "openai" && len(selectedOpenAIUsage) > 0 ? "OpenAI API · ${fmtNum(sum(selectedOpenAIUsage.map(x => x.input + x.output)), {compact: true})} tokens · ${fmtNum(sum(selectedOpenAICost.map(x => x.cost)), 4)} USD · quota restante não fornecida pela API" : lower(selectedModel.provider ?? "") == "anthropic" && len(selectedAnthropicUsage) > 0 ? "Anthropic API · ${fmtNum(sum(selectedAnthropicUsage.map(x => x.input + x.cached + x.output)), {compact: true})} tokens · ${fmtNum(sum(selectedAnthropicCost.map(x => x.cost)), 4)} USD · quota restante não fornecida pela API" : lower(selectedModel.provider ?? "") == "openrouter" && openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? "OpenRouter · ${fmtNum(openrouterKeyInfo.out.data.usage_monthly, 2)} USD usados neste mês · ${openrouterRemaining == null ? 'sem limite de chave' : fmtNum(openrouterRemaining, 2) + ' USD restantes'} (compartilhado entre modelos)" : isEnglish ? "Provider-level details are not attributable to this model, or the provider has no per-model remaining-quota endpoint." : "Os detalhes do provedor não podem ser atribuídos a este modelo, ou não há endpoint de quota restante por modelo."; style: small; color: muted; maxLines: 2 }
           }
         }
       } else {
         Header { label: isEnglish ? "SYSTEM" : "SISTEMA"; note: "${isEnglish ? 'local usage' : 'uso local'} · ${dev.model ?? (isEnglish ? 'device' : 'dispositivo')}" }
         Row { fill: width; gap: 8
-          SystemMetric { id: "memory"; title: isEnglish ? "RAM" : "RAM"; value: memoryPercent == null ? "—" : "${round(memoryPercent)}%"; subtitle: sys.memory ? "${fmtBytes(sys.memory.used)} / ${fmtBytes(sys.memory.total)}" : (isEnglish ? "Unavailable" : "Indisponível"); percent: memoryPercent; tint: memoryPercent > 85 ? red : accent; samples: memoryHistory }
+          SystemMetric { id: "cpu"; title: "CPU"; value: cpuUsage == null ? "—" : "${round(cpuUsage)}%"; subtitle: "${len(coreCurrent)} ${isEnglish ? 'cores' : 'núcleos'}"; percent: cpuUsage; tint: cpuUsage > 85 ? red : cpuUsage > 65 ? yellow : green; samples: cpuHistory }
+          SystemMetric { id: "memory"; title: "RAM"; value: memoryPercent == null ? "—" : "${round(memoryPercent)}%"; subtitle: sys.memory ? "${fmtBytes(sys.memory.used)} / ${fmtBytes(sys.memory.total)}" : (isEnglish ? "Unavailable" : "Indisponível"); percent: memoryPercent; tint: memoryPercent > 85 ? red : accent; samples: memoryHistory }
+        }
+        Row { fill: width; gap: 8
           SystemMetric { id: "swap"; title: "SWAP"; value: swapTotal > 0 ? "${round(swapPercent)}%" : "—"; subtitle: swapTotal > 0 ? "${fmtBytes(swapUsed)} / ${fmtBytes(swapTotal)}" : (isEnglish ? "Not configured" : "Não configurada"); percent: swapTotal > 0 ? swapPercent : null; tint: swapPercent > 80 ? yellow : accent; samples: swapTotal > 0 ? swapHistory : null }
+          SystemMetric { id: "storage"; title: isEnglish ? "STORAGE" : "ARMAZENAMENTO"; value: diskPercent == null ? "—" : "${round(diskPercent)}%"; subtitle: diskUsed == null || diskFree == null ? (isEnglish ? "Unavailable" : "Indisponível") : "${fmtBytes(diskUsed)} ${isEnglish ? 'used' : 'usados'} · ${fmtBytes(diskFree)} ${isEnglish ? 'free' : 'livres'}"; percent: diskPercent; tint: diskPercent > 90 ? red : accent }
         }
         Row { fill: width; gap: 8
-          SystemMetric { id: "cpu"; title: "CPU"; value: cpuUsage == null ? "—" : "${round(cpuUsage)}%"; subtitle: "${sys.cpu ? fmtNum(sys.cpu.cores) : '—'} ${isEnglish ? 'cores' : 'núcleos'}"; percent: cpuUsage; tint: cpuUsage > 85 ? red : cpuUsage > 65 ? yellow : green; samples: cpuHistory }
-          SystemMetric { id: "storage"; title: isEnglish ? "STORAGE" : "ARMAZENAMENTO"; value: diskPercent == null ? "—" : "${round(diskPercent)}%"; subtitle: diskUsed == null ? (isEnglish ? "Unavailable" : "Indisponível") : "${fmtBytes(diskUsed)} ${isEnglish ? 'used' : 'usados'}"; percent: diskPercent; tint: diskPercent > 90 ? red : accent }
-        }
-        Row { fill: width; gap: 8
-          SystemMetric { id: "network"; title: isEnglish ? "NETWORK" : "REDE"; value: netDown == null ? "↓ —" : "↓ ${fmtBytes(netDown)}/s"; subtitle: netUp == null ? (isEnglish ? "Upload unavailable" : "Envio indisponível") : "↑ ${fmtBytes(netUp)}/s"; percent: null; tint: accent; samples: netDownHistory; samplesMax: max(netDownHistory) ?? 1 }
-          SystemMetric { id: "temperature"; title: isEnglish ? "TEMPERATURE" : "TEMPERATURA"; value: len(thermalRows) > 0 ? "${fixed(thermalRows[0].celsius, 1)}°C" : bat.temp == null ? "—" : "${bat.temp}°C"; subtitle: len(thermalRows) > 0 ? thermalRows[0].name : (bat.temp == null ? (isEnglish ? "Sensors unavailable" : "Sensores indisponíveis") : (isEnglish ? "Battery" : "Bateria")); percent: null; tint: len(thermalRows) > 0 && thermalRows[0].celsius > 75 ? red : accent; samples: null }
+          SystemMetric { id: "battery"; title: isEnglish ? "BATTERY" : "BATERIA"; value: bat.level == null ? "—" : "${bat.level}%"; subtitle: bat.status ?? (isEnglish ? "Status unavailable" : "Estado indisponível"); percent: bat.level; tint: bat.level != null && bat.level < 20 ? red : green; samples: null }
+          SystemMetric { id: "network"; title: isEnglish ? "NETWORK" : "REDE"; value: netDown == null ? "↓ —" : "↓ ${fmtBytes(netDown)}/s"; subtitle: netUp == null ? "↑ —" : "↑ ${fmtBytes(netUp)}/s"; percent: null; tint: accent; samples: netDownHistory; samplesMax: max(netDownHistory) ?? 1 }
         }
         if systemDetail != "" {
           Column { fill: width; gap: 7; padding: 11; background: alpha(accent, 0.12); border: borderWidth; borderColor: edgeColor; radius: 14 * corners
@@ -743,26 +904,53 @@ face "Central de Gerenciamento de IA" {
             }
             if systemDetail == "cpu" {
               Text { text: isEnglish ? "Top processes by CPU · sampled every 2 seconds" : "Maiores processos por CPU · amostragem a cada 2 segundos"; style: small; color: muted }
+              if len(coreUsageRows) > 0 {
+                Canvas { fill: width; height: 18
+                  let cols = min(len(coreUsageRows), 8)
+                  let gap = 3
+                  let cell = (width - (cols - 1) * gap) / max(cols, 1)
+                  for c, i in coreUsageRows.take(cols) {
+                    let x = i * (cell + gap)
+                    rect(x, 2, cell, 10, radius: 3, fill: alpha(foreground, 0.10))
+                    rect(x, 2, cell * c.percent / 100, 10, radius: 3, fill: c.percent >= 80 ? red : c.percent >= 60 ? yellow : c.percent >= 35 ? accent : green)
+                    text("${c.id}", x + cell / 2, 17, size: 5, align: center, color: muted)
+                  }
+                }
+              }
               for p, i in processRows.take(8) key p.pid { Row { fill: width; gap: 6; Text { text: p.name; style: small; color: foreground; weight: 1; maxLines: 1 }; Text { text: "${fixed(p.cpu, 1)}%"; style: small; color: p.cpu > 70 ? red : accent }; Text { text: fmtBytes(p.rss); style: small; color: muted } } }
               Text { text: "${sys.cpu.soc ?? dev.soc ?? (isEnglish ? 'CPU model unavailable' : 'Modelo da CPU indisponível')} · ${sys.cpu ? fmtNum(sys.cpu.cores) : '—'} ${isEnglish ? 'cores' : 'núcleos'}"; style: small; color: muted }
             }
             if systemDetail == "swap" { Text { text: swapTotal > 0 ? "${fmtBytes(swapUsed)} ${isEnglish ? 'used of' : 'usados de'} ${fmtBytes(swapTotal)} · ${fixed(swapPercent, 1)}%" : (isEnglish ? "No swap configured in this Linux environment." : "Não há swap configurada neste ambiente Linux."); style: small; color: foreground } }
-            if systemDetail == "storage" { Text { text: diskUsed == null ? (isEnglish ? "Linux root filesystem unavailable." : "Sistema de arquivos raiz do Linux indisponível.") : "${fmtBytes(diskUsed)} ${isEnglish ? 'used' : 'usados'} · ${fmtBytes(diskFree)} ${isEnglish ? 'free' : 'livres'} · ${diskPercent}% · /"; style: small; color: foreground }; Text { text: sys.storage ? "${isEnglish ? 'Android storage' : 'Armazenamento Android'}: ${fmtBytes(sys.storage.used)} / ${fmtBytes(sys.storage.total)}" : (isEnglish ? "Android storage detail unavailable" : "Detalhes do armazenamento Android indisponíveis"); style: small; color: muted } }
+            if systemDetail == "storage" {
+              Text { text: diskUsed == null ? (isEnglish ? "Linux root filesystem unavailable." : "Sistema de arquivos raiz do Linux indisponível.") : "${fmtBytes(diskUsed)} ${isEnglish ? 'used' : 'usados'} · ${fmtBytes(diskFree)} ${isEnglish ? 'free' : 'livres'} · ${diskPercent}% · /"; style: small; color: foreground }
+              Text { text: sys.storage ? "${isEnglish ? 'Android storage' : 'Armazenamento Android'}: ${fmtBytes(sys.storage.used)} / ${fmtBytes(sys.storage.total)}" : (isEnglish ? "Android storage detail unavailable" : "Detalhes do armazenamento Android indisponíveis"); style: small; color: muted }
+              if len(diskCategories) > 0 {
+                Column { fill: width; gap: 4; padding: [8, 8]; background: alpha(surface, 0.32); radius: 10 * corners
+                  for c, i in diskCategories {
+                    Row { fill: width; gap: 6
+                      Text { text: i == 0 ? "Apps" : i == 1 ? "Cache" : i == 2 ? "Linux" : i == 3 ? (isEnglish ? "User" : "Usuário") : (isEnglish ? "Other" : "Outros"); style: small; color: muted; weight: 1; maxLines: 1 }
+                      Text { text: fmtBytes(c.size); style: small; color: storagePalette[min(i, len(storagePalette) - 1)]; maxLines: 1 }
+                    }
+                  }
+                }
+              }
+            }
             if systemDetail == "network" { Text { text: net == null ? (isEnglish ? "Android network counters unavailable." : "Contadores de rede do Android indisponíveis.") : "${isEnglish ? 'Download' : 'Recebimento'}: ${netDown == null ? '—' : fmtBytes(netDown) + '/s'} · ${isEnglish ? 'Upload' : 'Envio'}: ${netUp == null ? '—' : fmtBytes(netUp) + '/s'}"; style: small; color: foreground }; Row { fill: width; gap: 8; Sparkline { values: netDownHistory; min: 0; color: green; area: true; weight: 1; height: 42 }; Sparkline { values: netUpHistory; min: 0; color: blue; area: true; weight: 1; height: 42 } } }
-            if systemDetail == "temperature" { Text { text: bat.temp == null ? (isEnglish ? "Battery temperature unavailable." : "Temperatura da bateria indisponível.") : "${isEnglish ? 'Battery' : 'Bateria'}: ${bat.temp}°C"; style: small; color: foreground }; Text { text: "${isEnglish ? 'Battery status' : 'Estado da bateria'}: ${bat.status ?? '—'} · ${isEnglish ? 'voltage' : 'tensão'}: ${bat.voltage == null ? '—' : bat.voltage + ' V'}"; style: small; color: muted }; for sensor, i in thermalRows { Text { text: "${sensor.name}: ${fixed(sensor.celsius, 1)}°C"; style: small; color: sensor.celsius > 75 ? red : muted } }; if len(thermalRows) == 0 { Text { text: isEnglish ? "Linux thermal zones are not exposed by this Android/proot environment." : "As zonas térmicas do Linux não são expostas por este ambiente Android/proot."; style: small; color: muted } } }
+            if systemDetail == "battery" { Text { text: "${isEnglish ? 'Level' : 'Carga'}: ${bat.level == null ? '—' : bat.level + '%'} · ${bat.status ?? '—'}"; style: small; color: foreground }; Text { text: "${isEnglish ? 'Temperature' : 'Temperatura'}: ${bat.temp == null ? '—' : fixed(bat.temp, 1) + '°C'} · ${isEnglish ? 'Health' : 'Saúde'}: ${bat.health ?? '—'} · ${isEnglish ? 'technology' : 'tecnologia'}: ${bat.technology ?? '—'} · ${isEnglish ? 'voltage' : 'tensão'}: ${bat.voltage == null ? '—' : bat.voltage + ' V'}"; style: small; color: muted } }
             if systemDetail == "processes" { Text { text: isEnglish ? "Top CPU consumers" : "Maiores consumidores de CPU"; style: label; color: accent }; for p, i in processRows.take(8) key p.pid { Text { text: "${p.name} · ${fixed(p.cpu, 1)}% CPU · ${fmtBytes(p.rss)} RAM"; style: small; color: foreground } }; Text { text: isEnglish ? "Top memory consumers" : "Maiores consumidores de memória"; style: label; color: accent }; for p, i in memoryProcessRows.take(8) key p.pid { Text { text: "${p.name} · ${fmtBytes(p.rss)} · ${fixed(p.mem, 1)}%"; style: small; color: foreground } } }
           }
         }
-        Column { fill: width; gap: 7; padding: [11, 10]; background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor; radius: 14 * corners; onTap: systemDetail = "processes"
+        Column { fill: width; gap: 8; padding: [11, 10]; background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor; radius: 14 * corners; onTap: systemDetail = "processes"
           Row { fill: width; align: center
             Text { text: isEnglish ? "PROCESSES" : "PROCESSOS"; style: label; color: accent; weight: 1 }
             Text { text: isEnglish ? "top CPU · RAM" : "maior CPU · RAM"; style: small; color: muted; onTap: systemDetail = "processes" }
           }
           if len(processRows) == 0 { Text { text: isEnglish ? "Processes unavailable or sleeping" : "Processos indisponíveis ou em hibernação"; style: small; color: muted } }
           for p, i in processRows key p.pid {
+            let processTint = p.cpu >= 80 ? red : p.cpu >= 60 ? yellow : p.cpu >= 35 ? accent : p.cpu >= 15 ? cyan : green
             Row { fill: width; gap: 6; padding: [5, 4]; background: i % 2 == 0 ? alpha(surface, 0.38) : alpha(surface, 0.16); radius: 8 * corners
-              Column { weight: 1; gap: 3; Text { text: p.name; color: foreground; maxLines: 1 }; Progress { value: clamp(p.cpu, 0, 100); max: 100; color: p.cpu > 70 ? yellow : accent; track: alpha(foreground, 0.12); height: 4; fill: width } }
-              Text { text: "${fixed(p.cpu, 1)}% CPU"; style: small; color: p.cpu > 70 ? yellow : muted; width: 58; align: end }
+              Column { weight: 1; gap: 3; Text { text: p.name; color: foreground; maxLines: 1 }; Progress { value: clamp(p.cpu, 0, 100); max: 100; color: processTint; track: alpha(foreground, 0.12); height: 4; fill: width } }
+              Text { text: "${fixed(p.cpu, 1)}% CPU"; style: small; color: processTint; width: 58; align: end }
               Text { text: "${fmtBytes(p.rss)} · ${fixed(p.mem, 1)}%"; style: small; color: muted; width: 92; align: end; onTap: systemDetail = "processes" }
             }
           }
@@ -817,6 +1005,23 @@ face "Central de Gerenciamento de IA" {
           Text { text: isEnglish ? "Rates use the public Frankfurter API and refresh daily. Conversion uses the ECB reference rate, not a bank/card rate." : "As cotações vêm da API pública Frankfurter e atualizam diariamente. A conversão usa a taxa de referência do BCE, não a taxa do banco/cartão."; style: small; color: muted; maxLines: 4 }
         }
         Column { fill: width; gap: 8; padding: 12; background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor; radius: 14 * corners
+          Text { text: isEnglish ? "Link provider APIs" : "Vincular APIs dos provedores"; style: label; color: foreground }
+          Text { text: isEnglish ? "Keys are kept in the launcher's encrypted secret state and sent only to the matching provider over HTTPS. Admin/analytics permissions may be required." : "As chaves ficam no armazenamento secreto criptografado do launcher e só são enviadas ao respectivo provedor por HTTPS. Pode ser necessária permissão Admin/Analytics."; style: small; color: muted; maxLines: 4 }
+          Column { fill: width; gap: 4; padding: [7, 7]; background: alpha(surface, 0.45); radius: 9 * corners
+            Row { fill: width; align: center; Text { text: "OpenAI · Admin API"; style: small; color: foreground; weight: 1 }; Text { text: openaiKey == null ? (isEnglish ? "not linked" : "não vinculada") : openaiUsage != null && openaiUsage.code == 200 ? (isEnglish ? "connected" : "conectada") : "HTTP ${openaiUsage.code ?? '…'}"; style: small; color: openaiUsage != null && openaiUsage.code == 200 ? green : openaiKey == null ? muted : yellow }; if openaiKey != null { Text { text: isEnglish ? "remove" : "remover"; style: small; color: red; onTap: openaiKey = null } } }
+            if openaiKey == null { Input { placeholder: isEnglish ? "OpenAI Admin key (sk-admin-…)" : "Chave Admin OpenAI (sk-admin-…)"; password: true; onSubmit: openaiKey = trim(value) } }
+          }
+          Column { fill: width; gap: 4; padding: [7, 7]; background: alpha(surface, 0.45); radius: 9 * corners
+            Row { fill: width; align: center; Text { text: "Anthropic · Analytics API"; style: small; color: foreground; weight: 1 }; Text { text: anthropicKey == null ? (isEnglish ? "not linked" : "não vinculada") : anthropicUsage != null && anthropicUsage.code == 200 ? (isEnglish ? "connected" : "conectada") : "HTTP ${anthropicUsage.code ?? '…'}"; style: small; color: anthropicUsage != null && anthropicUsage.code == 200 ? green : anthropicKey == null ? muted : yellow }; if anthropicKey != null { Text { text: isEnglish ? "remove" : "remover"; style: small; color: red; onTap: anthropicKey = null } } }
+            if anthropicKey == null { Input { placeholder: isEnglish ? "Anthropic key with analytics scope" : "Chave Anthropic com escopo analytics"; password: true; onSubmit: anthropicKey = trim(value) } }
+          }
+          Column { fill: width; gap: 4; padding: [7, 7]; background: alpha(surface, 0.45); radius: 9 * corners
+            Row { fill: width; align: center; Text { text: "OpenRouter · Key API"; style: small; color: foreground; weight: 1 }; Text { text: openrouterKey == null ? (isEnglish ? "not linked" : "não vinculada") : openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? (isEnglish ? "connected" : "conectada") : "HTTP ${openrouterKeyInfo.code ?? '…'}"; style: small; color: openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? green : openrouterKey == null ? muted : yellow }; if openrouterKey != null { Text { text: isEnglish ? "remove" : "remover"; style: small; color: red; onTap: openrouterKey = null } } }
+            if openrouterKey == null { Input { placeholder: isEnglish ? "OpenRouter API key" : "Chave API OpenRouter"; password: true; onSubmit: openrouterKey = trim(value) } }
+          }
+          Text { text: isEnglish ? "OpenAI and Anthropic provide organization usage/cost reports when authorized, but do not expose a universal remaining per-model quota. OpenRouter limits are key/account-wide and shared across models." : "OpenAI e Anthropic fornecem relatórios de uso/custo quando autorizados, mas não expõem uma quota restante universal por modelo. Limites OpenRouter são da chave/conta e compartilhados entre modelos."; style: small; color: muted; maxLines: 5 }
+        }
+        Column { fill: width; gap: 8; padding: 12; background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor; radius: 14 * corners
           Text { text: isEnglish ? "Interface language" : "Idioma da interface"; style: label; color: foreground }
           Button { text: uiLanguage == "pt" ? "Português (Brasil) · ativo — toque para English" : "English · active — tap for Português"; onTap: uiLanguage = uiLanguage == "pt" ? "en" : "pt" }
           Text { text: isEnglish ? "Language applies to navigation, settings, charts and main section headings." : "O idioma se aplica à navegação, configurações, gráficos e títulos principais."; style: small; color: muted }
@@ -847,6 +1052,17 @@ face "Central de Gerenciamento de IA" {
           Button { text: isEnglish ? "close" : "fechar"; onTap: close() }
         }
         Column { fill: width; gap: 10; padding: 12; background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor; radius: 14 * corners
+        Text { text: isEnglish ? "MODEL FILTER" : "FILTRO DE MODELO"; style: label; color: accent }
+        Row { fill: width; scroll: true; gap: 6
+          Box { width: 116; height: 38; radius: 10 * corners; background: spendModel == "" ? accent : alpha(surface, 0.72); align: center; onTap: spendModel = ""
+            Text { text: isEnglish ? "All models" : "Todos"; color: spendModel == "" ? color0 : foreground; fill: width; align: center; maxLines: 1 }
+          }
+          for model in chartModels {
+            Box { width: 150; height: 38; radius: 10 * corners; background: spendModel == model ? accent : alpha(surface, 0.72); align: center; onTap: spendModel = model
+              Text { text: model; color: spendModel == model ? color0 : foreground; fill: width; align: center; maxLines: 1 }
+            }
+          }
+        }
         Row { fill: width; gap: 6
           for days in [7, 10, 15, 30] {
             Box { weight: 1; height: 38; radius: 10 * corners; background: chartDays == days ? accent : alpha(surface, 0.7); align: center; onTap: chartDays = days
@@ -854,8 +1070,8 @@ face "Central de Gerenciamento de IA" {
             }
           }
         }
-        Text { text: isEnglish ? "Daily tokens · scroll horizontally to inspect every date" : "Tokens por dia · deslize horizontalmente para ver todas as datas"; style: small; color: muted }
-        if len(expandedDaily) == 0 { Text { text: isEnglish ? "No token history for this selection." : "Sem histórico de tokens neste filtro."; style: body; color: muted } }
+        Text { text: "${isEnglish ? 'Tokens per day' : 'Tokens por dia'} · ${spendModel == "" ? (isEnglish ? 'all models' : 'todos os modelos') : spendModel} · ${chartDays} ${isEnglish ? 'days' : 'dias'}"; style: small; color: muted }
+        if len(expandedDaily) == 0 || max(expandedDaily.map(x => num(x.tokens))) == 0 { Text { text: isEnglish ? "No tokens recorded for this model and period." : "Nenhum token registrado para este modelo e período."; style: body; color: muted } } else {
         Row { fill: width; scroll: true
           Canvas {
             width: max((screenWidth ?? 400) - 44, len(expandedDaily) * 46 + 38)
@@ -880,6 +1096,7 @@ face "Central de Gerenciamento de IA" {
           }
         }
         Text { text: isEnglish ? "Values are recorded tokens, not estimated dollars." : "Valores são tokens registrados, não estimativa de dólares."; style: small; color: muted }
+        }
         }
       }
     }

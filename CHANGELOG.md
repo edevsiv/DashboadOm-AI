@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0
+
+- Replaced the agent-office network with a coordinator → task orchestration → active agents/subagents → tools workflow.
+- Show each active agent's model; add timestamp-ordered tool activity and a hierarchical active task tree.
+- Filter completed sessions from the graph and ignore stale bridge snapshots.
+- Refresh screenshots, add a dashboard demo GIF, and document the workflow and current dependencies in English and Brazilian Portuguese.
+- Keep optional provider usage/cost APIs and their permission/secret-storage limitations documented.
+
 ## 2.0.1
 
 - Fixed live network status by querying the local OpenCode API every 2 seconds.
