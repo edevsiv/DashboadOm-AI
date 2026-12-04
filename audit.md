@@ -1,54 +1,122 @@
-# Auditoria de segurança — Dashboard IA
+# Auditoria de segurança e privacidade — Dashboard IA
 
-**Revisão inicial:** 3 de dezembro de 2026
-**Reauditoria:** 3 de dezembro de 2026
-**Escopo:** revisão estática de `ai-management-center.owl` e documentação relacionada, incluindo validação das correções aplicadas.
-**Resultado atual:** as duas falhas reportadas foram corrigidas no widget ativo. Permanece um risco residual baixo de privacidade por se tratar de dados operacionais locais exibidos na tela e por agregados históricos ainda serem consultados.
+**Data:** 4 de dezembro de 2026
+**Escopo:** `ai-management-center.owl`, configuração de fontes, chamadas de rede, estado/segredos, consultas locais, telas e assets publicados no repositório.
+**Método:** revisão estática de todas as fontes/handlers e documentação; compilação/prévia com `owl-check` no estado padrão sem consentimento; inspeção dos assets atualizados. Não foram ativadas permissões nem chamadas de API durante a validação final.
 
-## Achados iniciais e correções verificadas
+## Resultado
 
-### A-01 — Destino da autenticação Basic não era validado
+As leituras locais e chamadas externas que contêm dados privados agora começam desativadas. O usuário autoriza cada categoria em Configurações; cada provedor externo também exige consentimento separado e sua própria chave. O build padrão não consulta o banco OpenCode, o serviço local, processos, métricas Linux, APIs Android, agentes instalados, provedores ou câmbio.
 
-**Inicial: Alta, condicional à configuração local — Corrigido**
+**Estado da árvore auditada:** correções implementadas; `owl-check` compila com todas as permissões desligadas. Não é uma certificação da segurança do Omalauncher, Android, OpenCode, provedores ou dispositivo. Veja limitações residuais ao final.
 
-Antes, o widget usava a URL do arquivo `~/.local/state/opencode/service.json` diretamente e enviava a senha Basic sem verificar o destino.
+## Achados iniciais e correções
 
-**Correção verificada:** a URL agora é analisada e aceita somente como HTTP em loopback (`localhost` ou endereço IP loopback). São rejeitados usuário/senha embutidos, query string e fragmento. O cliente não usa proxies do ambiente e bloqueia redirects, evitando encaminhar Authorization a outro destino. Os IDs de sessão são escapados antes de compor o caminho da API.
+### A-01 — Coleta local automática sem autorização explícita
 
-**Risco residual:** a comunicação HTTP local não fornece criptografia contra outro processo local com capacidade de interceptar/trafegar no loopback. A proteção do arquivo de serviço e do próprio host continua fora do escopo do widget. A senha é lida desse arquivo para autenticação, não exibida nem registrada pelo código revisado.
+**Severidade inicial: Alta (privacidade/consentimento) — Corrigido**
 
-### A-02 — Títulos e detalhes de ferramenta podiam revelar dados privados
+O widget iniciava leitura da API e SQLite do OpenCode, snapshot da ponte, sistema Android/Linux e processos ao ser mostrado, sem uma escolha do usuário em Configurações.
 
-**Inicial: Média — Corrigido**
+**Correção:** permissões persistentes `consentOpenCode` e `consentSystem`, ambas `false` por padrão, condicionam os comandos/fontes e o modelo renderizado. A tela mostra um aviso com acesso desligado e fornece as autorizações em Configurações. Consultas SQLite e OpenCode só rodam após opt-in.
 
-Antes, títulos reais de sessões e trechos de comandos, caminhos ou descrições de ferramentas eram incluídos nos dados renderizados.
+### A-02 — Fontes Android intrinsecamente não condicionáveis por estado do widget
 
-**Correção verificada:** a API ao vivo agora usa título genérico e detalhe fixo `Detalhes ocultos`, sem ler `command`, `path` ou `description` da entrada da ferramenta. O fallback do snapshot aplica uma projeção de campos permitidos e também substitui títulos/detalhes por valores genéricos. O snapshot bruto deixou de ser uma fonte direta da UI. O título de sessão foi removido da consulta SQLite.
+**Severidade inicial: Alta (consentimento) — Mitigado por remoção**
 
-**Risco residual:** nomes de agentes/ferramentas, modelos, status, horários e estatísticas ainda são metadados operacionais mostrados na interface. Pessoas com acesso à tela podem observá-los; isso é inerente ao dashboard e não equivale à exposição de conteúdo de prompts ou comandos.
+`android.agents`, `android.system`, `android.device`, `android.battery` e `android.network` eram declarações de fonte sempre ativas. A linguagem OWL não permite envolvê-las em uma expressão condicional; esconder seus resultados na interface não impediria a leitura.
 
-### A-03 — Leitura ampla de dados locais
+**Correção:** removi essas fontes do build de privacidade. O catálogo de agentes instalados e as informações Android de dispositivo/bateria/rede não são coletados. A aba Agentes informa essa limitação; não exibe strings de comando nem oferece execução de agentes.
 
-**Inicial: Baixa — Mitigado parcialmente; residual baixo**
+### A-03 — Telemetria Linux e nomes de processos sem consentimento
 
-O widget ainda consulta estatísticas agregadas de custo/tokens sobre o histórico local para alimentar o painel e lê até 100 linhas recentes do banco. A consulta agora omite títulos e IDs que não são necessários para a UI. O fallback do snapshot retorna somente campos usados, sem aprovações ou estruturas arbitrárias.
+**Severidade inicial: Média — Corrigido**
 
-**Recomendação residual:** se o modelo de privacidade exigir coleta mínima estrita, limitar também o intervalo das agregações históricas e revisar permissões do banco e do snapshot no host.
+Comandos para `/proc`, `ps`, `df`, `du` e contadores de GPU eram executados automaticamente. Nomes de processos podem revelar atividade do usuário.
 
-## Verificações após as correções
+**Correção:** todos esses comandos são condicionados a `consentSystem`, inicialmente falso. Também são mascarados os valores derivados e históricos quando a permissão está desligada.
 
-- URL remota, esquemas diferentes de HTTP e hosts não-loopback são recusados antes da requisição autenticada.
-- Redirects e proxies de ambiente não são usados pelo cliente da API.
-- Não há leitura nem renderização de entrada de comando/caminho/descrição das ferramentas na fonte ao vivo.
-- A UI não recebe o snapshot bruto: a fonte de fallback sanitiza atividades e sessões por lista permitida.
-- SQL permanece constante (sem interpolação de dados externos); a consulta de sessões não seleciona títulos nem IDs.
-- Comandos observados não são executados pelo widget.
-- `owl-check` compilou o widget ativo após as alterações.
+### A-04 — Consultas externas sem consentimento separado
 
-## Conclusão da reauditoria
+**Severidade inicial: Média — Corrigido**
 
-Não foram identificadas outras falhas de alta ou média severidade no escopo estático revisado. A-01 e A-02 estão corrigidas conforme o código inspecionado. A-03 permanece como observação de privacidade de baixo risco, não como vulnerabilidade de execução ou exfiltração identificada. Esta conclusão não cobre o runtime do Omalauncher/OpenCode, permissões efetivas no dispositivo, dependências, nem testes dinâmicos de rede.
+A cotação Frankfurter era consultada automaticamente. A inclusão de uma chave de provedor habilitava consultas de uso/custo, sem um controle específico e independente para autorizar esse compartilhamento.
 
-## Limitações
+**Correção:** câmbio e cada API (OpenAI, Anthropic, OpenRouter) têm permissões persistentes independentes, todas desligadas por padrão. A URL é nula sem a permissão correspondente; provedores também exigem chave. Desligar a permissão pausa solicitações. Chaves permanecem em estado `secret` criptografado até o usuário removê-las.
 
-Revisão estática de alto nível; não foram executados testes de exploração, testes de rede com servidor falso, análise do runtime nem inspeção das permissões dos arquivos locais. A validação dinâmica limitou-se à compilação com `owl-check`. A auditoria não certifica a segurança do sistema hospedeiro.
+### A-05 — Metadados privados desnecessários na interface
+
+**Severidade inicial: Média — Corrigido**
+
+O fallback do catálogo de agentes podia mostrar `a.command`; uma linha de sessão podia recorrer ao ID da sessão como título. Isso poderia expor comandos configurados ou identificadores.
+
+**Correção:** o catálogo Android foi removido; a interface não lê/exibe/executa strings de comando. Sessões usam título genérico, não ID. A API mantém IDs somente em memória para relacionar sessões ativas, ancestrais e eventos no grafo; eles não são renderizados como texto. A projeção não copia prompts, entradas de ferramenta, caminhos ou descrições de ferramenta. O SQLite não seleciona IDs.
+
+### A-06 — Consulta local de histórico amplo e sem modo somente leitura
+
+**Severidade inicial: Média — Corrigido**
+
+Agregados SQLite cobriam todo o histórico, e o comando não declarava abertura somente leitura. A API consultava uma listagem recente de sessões concluídas para localizar metadados, além das sessões ativas.
+
+**Correção:** as consultas usam `sqlite3 -readonly`, SQL constante, janela de 30 dias e no máximo 100 linhas de sessão; títulos e IDs não são selecionados pelo SQLite. A API não lista mais histórico: busca somente até cinco sessões ativas e, para contexto, até dois ancestrais por sessão, além de até oito mensagens de ferramenta por sessão ativa.
+
+### A-07 — Proteção insuficiente contra destino indevido e resposta excessiva da API local
+
+**Severidade inicial: Alta, condicional à configuração local — Corrigido/reforçado**
+
+A credencial Basic depende da URL em `~/.local/state/opencode/service.json`. Aceitar hostname `localhost` ainda dependeria de resolução de nome local; corpos de resposta não tinham limite explícito.
+
+**Correção:** somente HTTP com host analisado como IP literal loopback é aceito (`localhost` é recusado); usuário/senha na URL, query, fragmento e porta inválida são recusados. Redirects e proxies do ambiente são desativados. Cada corpo de resposta é limitado a 4 MiB, cada requisição tem timeout de 1 s e IDs de sessão são escapados no caminho. Erros expõem somente o tipo da exceção.
+
+### A-08 — Snapshot da ponte sem limite próprio de arquivo
+
+**Severidade inicial: Baixa/Média (disponibilidade) — Corrigido**
+
+O snapshot local podia ser lido integralmente antes da projeção JSON.
+
+**Correção:** só se lê `state.json` quando o tamanho informado é de até 1 MiB; a fonte produz uma projeção de campos permitidos e substitui títulos/detalhes por valores genéricos. Snapshots antigos não alimentam a interface.
+
+### A-09 — Capturas versionadas continham telemetria real
+
+**Severidade inicial: Média (exposição de metadados) — Corrigido no estado atual do repositório**
+
+As capturas e o GIF anteriores continham contagens, modelos, atividade de ferramentas e nomes de processos observados no dispositivo de desenvolvimento.
+
+**Correção:** todas as imagens e o GIF na árvore atual foram regenerados com todas as permissões desligadas. Não incluem dados de sessão, dispositivo, processos, provedor ou conta.
+
+**Limite de remediação:** commits anteriores já publicados no GitHub ainda podem conter as imagens antigas no histórico. Não reescrevi nem forcei a branch pública, pois isso altera histórico compartilhado. A remoção dos blobs antigos do histórico remoto exigiria autorização explícita para reescrita/force-push e não elimina cópias já clonadas ou caches externos.
+
+## Reauditoria após as correções
+
+Foi feita nova leitura de todas as declarações `source`, estados `secret`/`persist`, comandos, URLs, usos dos resultados na UI e telas de Settings. A revisão confirma:
+
+- Nenhuma declaração `android.*` permanece no widget.
+- OpenCode, Linux, câmbio e cada provedor dependem de controles de consentimento explícitos, com estado inicial falso.
+- O estado padrão não executa comandos privados nem faz solicitações HTTP de provedor/câmbio.
+- Revogar consentimento oculta os valores e históricos derivados; tabelas de uso de provedores também são mascaradas quando desautorizadas.
+- SQL é fixo, somente leitura e limitado a 30 dias; a API não busca sessões concluídas.
+- A URL autenticada local exige IP loopback literal; redirects/proxies são bloqueados e respostas limitadas.
+- Não há interpolação de valores externos em comandos shell; os comandos são constantes. Comandos configurados de agente não são mostrados nem executados.
+- Ativos do commit atual foram revisados; capturas/GIF atuais usam todas as permissões desligadas.
+
+## Verificações executadas
+
+- `owl-check ai-management-center.owl`: compilação e prévia concluídas com todas as permissões desligadas.
+- Capturas dos seis separadores, modos da Rede e detalhes do Sistema geradas mantendo permissões desligadas.
+- `git diff --check` executado durante a revisão.
+- Inspeção estática de fontes Android, consultas SQLite, comandos, hosts, controles de consentimento e caminhos de renderização após revogação.
+
+Não habilitei as permissões para testar fontes reais, não inseri chaves e não fiz testes de exploração ou servidor HTTP falso; isso evitaria ler/transmitir dados privados nesta auditoria. Portanto, a operação de cada fonte após opt-in foi revisada estaticamente, não validada por teste dinâmico.
+
+## Riscos residuais e limitações
+
+1. **Memória do processo:** pela semântica do OWL, uma fonte pausada com URL/comando nulo pode reter seu último resultado em memória. A interface aplica máscara após revogação e não persiste esses valores, mas a limpeza física só é garantida quando o valor é substituído ou o widget/launcher reinicia.
+2. **Histórico Git público:** imagens antigas permanecem acessíveis em commits anteriores, conforme A-09. É necessária autorização antes de reescrever `main` e fazer force-push.
+3. **HTTP loopback:** a API local usa HTTP sem criptografia. Restringir a IP loopback impede encaminhamento remoto por URL, mas não protege contra processo local comprometido/interceptador nem substituição maliciosa do arquivo de serviço.
+4. **Cofre de segredos/runtime:** proteção em repouso das chaves depende da implementação e do dispositivo Omalauncher; o widget não controla essa camada.
+5. **Fonte/uso real:** quando opt-in, métricas de processo, sessões, custos e dados de provedor são exibidos localmente na tela. Pessoas com acesso ao dispositivo podem observá-los.
+6. **Loja:** esta auditoria é estática e limitada ao widget. Não substitui a revisão automatizada/manual da loja, auditoria do runtime/dependências, verificação da proteção de segredos nem revisão de permissões no Android.
+
+## Conclusão
+
+O conteúdo atual está em modo de privacidade por padrão: nenhum dado local ou externo é consultado sem autorização correspondente. As falhas identificadas no código atual foram corrigidas ou, para as fontes Android impossíveis de condicionar, removidas. Não há afirmação de risco zero; os seis riscos residuais acima, principalmente histórico público de screenshots e retenção temporária em memória após revogação, permanecem explícitos.

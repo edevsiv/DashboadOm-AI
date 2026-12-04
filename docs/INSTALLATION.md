@@ -22,7 +22,7 @@
 
 The launcher watches the directory and places a face with `page: -1` on the empty page left of page 1.
 
-OpenCode API/SQLite data is optional; without it, the dashboard reports the integration as unavailable. Provider usage is also optional and requires separately configured keys in Settings.
+All local and external data permissions start off. Open Settings on the face and enable only the sources you want; provider APIs each need a separate authorization and key. OpenCode API/SQLite data is optional; without consent, the dashboard does not read it. The installed-agent catalog and Android battery/network/device sources are not accessed by this build.
 
 ## Português do Brasil
 
@@ -46,4 +46,4 @@ OpenCode API/SQLite data is optional; without it, the dashboard reports the inte
 
 O launcher observa a pasta e coloca a face com `page: -1` na página vazia à esquerda da página 1.
 
-Os dados da API/SQLite do OpenCode são opcionais; sem eles, o dashboard informa que a integração está indisponível. O uso dos provedores também é opcional e exige chaves configuradas separadamente em Configurações.
+Todas as permissões de dados locais e externos começam desligadas. Abra Configurações na face e habilite somente as fontes desejadas; APIs de provedores exigem autorização e chave separadas. Os dados da API/SQLite OpenCode são opcionais; sem consentimento, o dashboard não os lê. O catálogo de agentes instalados e fontes Android de bateria/rede/dispositivo não são acessados nesta versão.

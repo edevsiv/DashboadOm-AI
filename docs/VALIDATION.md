@@ -1,41 +1,43 @@
 # Validation / Validação
 
-The published screenshots were generated from live OWL previews:
+The committed screenshots use the default privacy state (all data permissions off):
 
 ```bash
 owl-check ai-management-center.owl
 ```
 
-Validated states:
+Face states rendered with `owl-check`:
 
 - Overview and overview-card details
-- Agents
-- Models and selected-model detail
+- Agents (the installed-agent catalog is intentionally unavailable in this build)
+- Models and empty/permission-off state
 - Agent network focus modes
-- Coordinator, active agent/model cards, execution trace and active task tree
+- Coordinator/empty state, execution trace and active task tree
 - Spending overview
 - Spending filtered by model
-- Settings overlay: polling interval, energy saver, currency, provider-key forms, language, chart range/filter reset and restore defaults
-- Expanded token-history overlay: model selector, 7/10/15/30-day range and daily chart
+- Settings controls are documented and source-guarded, but the overlay was not rendered in `owl-check`
+- Token-history selector/ranges are source-reviewed; `owl-check` does not open the screen overlay
 - System detail expansions: memory, CPU/per-core and top processes, swap, storage, network, battery and process list
 
-The face compiles with `owl-check`; live local probes can occasionally exceed the preview runtime limit (for example, disk breakdown). Screenshots are live representative previews, not fixture data. An empty agent graph is valid when no active subagents are reported; no placeholder agents are fabricated.
+The face compiles with `owl-check` while all permissions are off; this also checks that local data commands remain inactive in the default state. Source conditions and consent/revocation masking were reviewed statically. No consent was enabled for this audit's preview captures.
 
-Settings and token-history overlays are implemented with the OWL `screen {}` block and opened by `screen()`. Their controls are itemized above, but they are not generated as images: `owl-check` renders the face and does not invoke the interactive overlay action.
+Settings and token-history overlays use OWL `screen {}` and `screen()`. Their controls are itemized above, but are not generated as images: `owl-check` does not invoke the interactive overlay action. Provider/network integrations and opted-in local data reads were not dynamically exercised to avoid accessing or transmitting private user data.
 
-As capturas publicadas foram geradas a partir das prévias OWL com dados live. Foram validados:
+As capturas publicadas usam o estado padrão de privacidade (todas as permissões desligadas):
+
+Estados da face renderizados com `owl-check`:
 
 - Visão geral e detalhes dos cards
-- Agentes
-- Modelos e detalhe do modelo selecionado
+- Agentes (o catálogo de agentes instalados foi intencionalmente removido nesta versão)
+- Modelos no estado vazio/sem permissão
 - Modos de foco da rede de agentes
-- Coordenador, cards de agente/modelo ativo, rastro de execução e árvore de tarefas ativas
+- Estado vazio do coordenador, rastro de execução e árvore de tarefas ativas
 - Visão geral de gastos
 - Gastos filtrados por modelo
-- Sobreposição Configurações: intervalo, economia de energia, moeda, formulários de chaves, idioma, período/filtro do gráfico, limpar filtros e restaurar padrões
-- Sobreposição Histórico de tokens: seletor de modelo, períodos de 7/10/15/30 dias e gráfico diário
+- Controles de Configurações documentados e protegidos por condições de fonte, mas a sobreposição não foi renderizada pelo `owl-check`
+- Seletor/períodos do histórico revisados no código; `owl-check` não abre a sobreposição
 - Detalhes de Sistema: memória, CPU/núcleos e processos, swap, armazenamento, rede, bateria e lista de processos
 
-A face compila com `owl-check`; sondagens locais ao vivo podem ocasionalmente exceder o limite de execução da prévia (por exemplo, o detalhamento do disco). As capturas são prévias representativas com dados reais, não dados simulados. Uma rede sem subagentes é válida quando nenhum está ativo; agentes fictícios não são adicionados.
+A face compila com `owl-check` com todas as permissões desligadas; isso também verifica que comandos de dados locais permanecem inativos no estado padrão. Condições das fontes e mascaramento após revogação foram revisados estaticamente. Nenhuma permissão foi ativada para gerar as capturas desta auditoria.
 
-Configurações e histórico de tokens são sobreposições implementadas em `screen {}` e abertas por `screen()`. Seus controles estão listados acima, mas elas não são geradas como imagens: `owl-check` renderiza a face e não aciona a abertura interativa da sobreposição.
+Configurações e histórico de tokens usam `screen {}` e `screen()`. Seus controles estão listados acima, mas não são gerados como imagens: `owl-check` não aciona a abertura interativa da sobreposição. Integrações de provedor/rede e leituras locais após consentimento não foram exercitadas dinamicamente para evitar acessar ou transmitir dados privados do usuário.

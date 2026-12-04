@@ -6,15 +6,16 @@ Uma face interativa do Omalauncher para monitorar agentes de IA, sessões, model
 
 ## Recursos
 
-- Estado operacional ao vivo da API local do OpenCode, com `~/.cache/ai-agent-center/state.json` como fallback.
-- Dados reais de sessões, modelos, tokens, cache e custos do SQLite do OpenCode.
+- Acesso à API OpenCode, ponte local e SQLite começa desligado e exige autorização explícita em Configurações; em tempo real, consulta somente sessões ativas e ancestrais necessários.
+- Agregados de sessão, modelo, tokens, cache e custo registrado ficam limitados aos últimos 30 dias e são lidos em modo somente leitura.
 - Cards responsivos com detalhes contextuais ao toque.
 - Seleção de modelo com detalhamento de tokens, cache, provedor, agentes e datas.
 - Fluxo ao vivo com coordenador, orquestração de tarefas, agentes/subagentes ativos, modelo de cada agente e atividade recente de ferramentas.
 - Rastro de execução ordenado pelos horários das ferramentas e árvore de tarefas; sessões encerradas não aparecem, exceto coordenadores necessários, e snapshots antigos da ponte são ignorados.
 - Gráficos de gastos que são atualizados ao selecionar um modelo.
-- Aba Sistema com cards uniformes na ordem CPU, RAM, SWAP, armazenamento, bateria e rede; CPU inclui barras por núcleo e a temperatura da bateria aparece no próprio card de bateria.
-- Consultas opcionais às APIs OpenAI Admin, Anthropic Analytics e OpenRouter. As chaves são guardadas como segredos criptografados pelo launcher; custos/uso por modelo dependem das permissões da conta. Limites compartilhados são identificados como compartilhados, sem inventar quotas por modelo.
+- Telemetria Linux opcional de CPU, memória, swap, armazenamento, GPU e processos começa desligada e exige consentimento separado. Esta versão não acessa APIs Android de bateria/rede/dispositivo nem o catálogo de agentes instalados.
+- APIs OpenAI Admin, Anthropic Analytics e OpenRouter são opcionais: cada uma exige autorização separada em Configurações e uma chave. As chaves usam o cofre criptografado do launcher; desligar a autorização pausa as consultas.
+- Consultas públicas de câmbio USD também ficam desligadas até autorização separada; a requisição não envia dados do dashboard.
 - Resumo de esforço do hardware na Visão, calculado pela média das métricas disponíveis de CPU, RAM e GPU.
 - Configurações de intervalo, economia em ociosidade, idioma e moeda.
 - Gráfico diário expansível para 7, 10, 15 ou 30 dias, com filtro independente por modelo e agregação de variantes pelo ID normalizado.
@@ -85,19 +86,17 @@ A face aparecerá na página vazia à esquerda da primeira página inicial.
 
 ## Dados e privacidade
 
-A face lê dados locais e consulta cotações públicas diárias:
+Nenhuma fonte local ou remota é acessada até a autorização correspondente ser ativada em Configurações. Quando autorizada, a face pode ler:
 
-- `android.agents`
-- `android.system`
-- `android.device`
-- API local do OpenCode (`/api/session/active`, sessões e mensagens das sessões ativas)
-- `~/.cache/ai-agent-center/state.json` como fallback recente da ponte
-- `~/.local/share/opencode/opencode.db`
-- API pública Frankfurter para cotações de referência USD/BRL/EUR
+- API local OpenCode em loopback e `~/.cache/ai-agent-center/state.json` somente para sessões ativas/metadados de ferramentas; hosts que não sejam IPs loopback, redirects e proxies são recusados.
+- `~/.local/share/opencode/opencode.db` em modo somente leitura, com consultas limitadas aos últimos 30 dias.
+- `/proc`, `ps`, `df`, `du` e contadores de GPU legíveis do Linux para telemetria de sistema/processos.
+- Endpoint fixo Frankfurter USD/BRL/EUR somente após consentir com consulta de câmbio.
+- APIs de uso/custo dos provedores somente após consentimento por provedor e inclusão da chave.
 
-Ela lê a senha local do serviço OpenCode em `~/.local/state/opencode/service.json` para autenticar somente em uma URL HTTP de loopback. Não envia essa credencial a hosts remotos; redirects e proxies do ambiente são desativados. Chaves opcionais de provedores ficam no cofre criptografado do Omalauncher e são enviadas apenas à API HTTPS correspondente. Veja [DATA-SOURCES.md](docs/DATA-SOURCES.md) para escopos e limitações.
+O consentimento começa desligado, persiste neste dispositivo e pode ser revogado em Configurações. Revogar interrompe novas consultas das fontes e oculta valores em cache. Chaves de provedor continuam criptografadas até serem removidas; removê-las impede consultas futuras. O widget não acessa prompts nem entradas de ferramentas, não mostra strings de comando dos agentes e não envia dados ao autor do widget. Veja [DATA-SOURCES.md](docs/DATA-SOURCES.md) para escopos e limitações.
 
-O painel de gastos usa o custo registrado no banco local do OpenCode. Se esse campo estiver zerado, o dashboard não estima dinheiro a partir dos tokens. O uso da assinatura no aplicativo Codex é separado: os logs locais têm contagem de tokens, não o valor em USD mostrado pelo aplicativo; cobrança da API OpenAI também não equivale ao uso da assinatura Codex. A conversão USD para BRL/EUR usa a cotação de referência diária da API pública Frankfurter.
+O painel de gastos usa o custo registrado no banco local do OpenCode. Se esse campo estiver zerado, o dashboard não estima dinheiro a partir dos tokens. O uso da assinatura no aplicativo Codex é separado: os logs locais têm contagem de tokens, não o valor em USD mostrado pelo aplicativo; cobrança da API OpenAI também não equivale ao uso da assinatura Codex. A conversão USD para BRL/EUR usa Frankfurter somente com autorização em Configurações.
 
 Veja [DATA-SOURCES.md](docs/DATA-SOURCES.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md) e [INSTALLATION.md](docs/INSTALLATION.md).
 

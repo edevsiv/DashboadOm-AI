@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.0
+
+- Default all local and external data permissions to off and add separate Settings opt-ins for OpenCode, Linux telemetry, currency lookup and each provider API.
+- Remove Android private-data sources and installed-agent catalog access because those built-in sources cannot be gated by widget consent controls.
+- Pause provider requests when consent is off; mask cached values after revocation and keep provider keys encrypted until removed.
+- Restrict SQLite reads to the last 30 days in read-only mode; fetch only active OpenCode sessions and bounded coordinator context.
+- Cap OpenCode API response sizes, use loopback IP literals only, and stop displaying configured agent commands/session IDs.
+- Replace repository screenshots/demo with consent-off previews; document the audit and residual limitations.
+
 ## 2.1.0
 
 - Replaced the agent-office network with a coordinator → task orchestration → active agents/subagents → tools workflow.

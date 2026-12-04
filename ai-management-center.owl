@@ -3,8 +3,8 @@ face "Central de Gerenciamento de IA" {
 
   meta {
     owl: 27
-    description: "Dashboard moderno e real de agentes, sessões, modelos, ferramentas e consumo do Omalauncher"
-    version: "2.0"
+    description: "Dashboard IA com fontes locais e externas desativadas até autorização individual nas configurações"
+    version: "2.2.0"
     license: "MIT"
     category: "productivity"
   }
@@ -12,26 +12,28 @@ face "Central de Gerenciamento de IA" {
   requires { pacman: ["bash", "coreutils", "gawk", "jq", "sqlite", "python", "procps-ng"] }
 
   source now = clock every 1s
-  source utcRange = cmd("python3 -c 'from datetime import datetime,timezone,timedelta; n=datetime.now(timezone.utc); print((n-timedelta(days=30)).strftime(\"%Y-%m-%dT%H:%M:%SZ\")); print(n.strftime(\"%Y-%m-%dT%H:%M:%SZ\"))'") every 1h optional
-  source agents = android.agents
-  source sys = android.system every 2s
-  source dev = android.device
-  source bat = android.battery every 2s
-  source net = android.network every 2s
-  source fx = http("https://api.frankfurter.dev/v1/latest?base=USD&symbols=BRL,EUR") every 24h json
-  source openrouterKeyInfo = http(openrouterKey == null ? null : "https://openrouter.ai/api/v1/key", {Authorization: "Bearer ${openrouterKey}"}) every 15m json status timeout 15s
-  source openaiUsage = http(openaiKey == null ? null : "https://api.openai.com/v1/organization/usage/completions?start_time=${int(floor(now) - 2592000)}&bucket_width=1d&group_by%5B%5D=model&limit=31", {Authorization: "Bearer ${openaiKey}"}) every 1h json status timeout 20s
-  source openaiCosts = http(openaiKey == null ? null : "https://api.openai.com/v1/organization/costs?start_time=${int(floor(now) - 2592000)}&bucket_width=1d&group_by%5B%5D=line_item&limit=31", {Authorization: "Bearer ${openaiKey}"}) every 1h json status timeout 20s
-  source anthropicUsage = http(anthropicKey == null ? null : "https://api.anthropic.com/v1/organizations/analytics/usage?starting_at=${enc(words(utcRange ?? "")[0])}&ending_at=${enc(words(utcRange ?? "")[1])}&group_by%5B%5D=model&limit=1000", {"x-api-key": "${anthropicKey}", "anthropic-version": "2026-10-21", "anthropic-beta": "analytics-usage-cost-2026-08-24"}) every 1h json status timeout 20s
-  source anthropicCosts = http(anthropicKey == null ? null : "https://api.anthropic.com/v1/organizations/analytics/cost?starting_at=${enc(words(utcRange ?? "")[0])}&ending_at=${enc(words(utcRange ?? "")[1])}&group_by%5B%5D=model&limit=1000", {"x-api-key": "${anthropicKey}", "anthropic-version": "2026-10-21", "anthropic-beta": "analytics-usage-cost-2026-08-24"}) every 1h json status timeout 20s
-  source cpuTicks = cmd("awk '/^cpu /{b=$2+$3+$4+$6+$7+$8; print b, b+$5; exit}' /proc/stat") every 2s optional
-  source coreTicks = cmd("awk '/^cpu[0-9]+ /{id=$1; sub(/^cpu/,\"\",id); b=$2+$3+$4+$6+$7+$8; t=b+$5; printf \"%s %s %s\\n\",id,b,t}' /proc/stat") every 2s optional
-  source processes = cmd("ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-pcpu | awk '$5 != \"ps\" && $5 != \"head\" && $5 != \"timeout\" && $5 != \"awk\"' | head -8") every 2s optional
-  source memoryProcesses = cmd("ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-rss | awk '$5 != \"ps\" && $5 != \"head\" && $5 != \"timeout\" && $5 != \"awk\"' | head -8") every 2s optional
-  source diskInfo = cmd("df -B1 --output=used,avail,pcent / | tail -1") every 2s optional
-  source diskBreakdown = cmd("used=$(df -B1 --output=used / | tail -1); du -x -B1 --max-depth=1 /usr /var /root 2>/dev/null | awk -v used=\"$used\" '{s[$2]=$1} END {apps=s[\"/usr\"]+0; cache=(s[\"/var/cache\"]+s[\"/root/.cache\"]); linuxData=s[\"/var\"]-s[\"/var/cache\"]+0; userData=s[\"/root\"]-s[\"/root/.cache\"]+0; other=used-apps-cache-linuxData-userData; if (other<0) other=0; printf \"apps|%.0f\\ncache|%.0f\\nlinux|%.0f\\nuser|%.0f\\nother|%.0f\\n\",apps,cache,linuxData,userData,other}'") every 1h timeout 45s optional
-  source swapInfo = cmd("awk '/^SwapTotal:/{t=$2} /^SwapFree:/{f=$2} END{print 0,0,t*1024,(t-f)*1024}' /proc/meminfo") every 2s optional
-  source gpuInfo = cmd("for f in /sys/class/kgsl/kgsl-3d0/gpubusy /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage /sys/class/devfreq/*gpu*/load; do [ -r \"$f\" ] || continue; v=$(cat \"$f\" 2>/dev/null); case \"$f\" in */gpubusy) printf 'ticks %s\\n' \"$v\";; *) printf 'percent %s\\n' \"$v\";; esac; exit; done") every 2s optional
+  state consentOpenCode = false persist
+  state consentSystem = false persist
+  state consentExchange = false persist
+  state consentOpenAI = false persist
+  state consentAnthropic = false persist
+  state consentOpenRouter = false persist
+
+  source utcRange = cmd(consentAnthropic && anthropicKey != null ? "python3 -c 'from datetime import datetime,timezone,timedelta; n=datetime.now(timezone.utc); print((n-timedelta(days=30)).strftime(\"%Y-%m-%dT%H:%M:%SZ\")); print(n.strftime(\"%Y-%m-%dT%H:%M:%SZ\"))'" : null) every 1h optional
+  source fx = http(consentExchange ? "https://api.frankfurter.dev/v1/latest?base=USD&symbols=BRL,EUR" : null) every 24h json
+  source openrouterKeyInfo = http(consentOpenRouter && openrouterKey != null ? "https://openrouter.ai/api/v1/key" : null, {Authorization: "Bearer ${openrouterKey}"}) every 15m json status timeout 15s
+  source openaiUsage = http(consentOpenAI && openaiKey != null ? "https://api.openai.com/v1/organization/usage/completions?start_time=${int(floor(now) - 2592000)}&bucket_width=1d&group_by%5B%5D=model&limit=31" : null, {Authorization: "Bearer ${openaiKey}"}) every 1h json status timeout 20s
+  source openaiCosts = http(consentOpenAI && openaiKey != null ? "https://api.openai.com/v1/organization/costs?start_time=${int(floor(now) - 2592000)}&bucket_width=1d&group_by%5B%5D=line_item&limit=31" : null, {Authorization: "Bearer ${openaiKey}"}) every 1h json status timeout 20s
+  source anthropicUsage = http(consentAnthropic && anthropicKey != null ? "https://api.anthropic.com/v1/organizations/analytics/usage?starting_at=${enc(words(utcRange ?? "")[0])}&ending_at=${enc(words(utcRange ?? "")[1])}&group_by%5B%5D=model&limit=1000" : null, {"x-api-key": "${anthropicKey}", "anthropic-version": "2026-10-21", "anthropic-beta": "analytics-usage-cost-2026-08-24"}) every 1h json status timeout 20s
+  source anthropicCosts = http(consentAnthropic && anthropicKey != null ? "https://api.anthropic.com/v1/organizations/analytics/cost?starting_at=${enc(words(utcRange ?? "")[0])}&ending_at=${enc(words(utcRange ?? "")[1])}&group_by%5B%5D=model&limit=1000" : null, {"x-api-key": "${anthropicKey}", "anthropic-version": "2026-10-21", "anthropic-beta": "analytics-usage-cost-2026-08-24"}) every 1h json status timeout 20s
+  source cpuTicks = cmd(consentSystem ? "awk '/^cpu /{b=$2+$3+$4+$6+$7+$8; print b, b+$5; exit}' /proc/stat" : null) every 2s optional
+  source coreTicks = cmd(consentSystem ? "awk '/^cpu[0-9]+ /{id=$1; sub(/^cpu/,\"\",id); b=$2+$3+$4+$6+$7+$8; t=b+$5; printf \"%s %s %s\\n\",id,b,t}' /proc/stat" : null) every 2s optional
+  source processes = cmd(consentSystem ? "ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-pcpu | awk '$5 != \"ps\" && $5 != \"head\" && $5 != \"timeout\" && $5 != \"awk\"' | head -8" : null) every 2s optional
+  source memoryProcesses = cmd(consentSystem ? "ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-rss | awk '$5 != \"ps\" && $5 != \"head\" && $5 != \"timeout\" && $5 != \"awk\"' | head -8" : null) every 2s optional
+  source diskInfo = cmd(consentSystem ? "df -B1 --output=used,avail,pcent / | tail -1" : null) every 2s optional
+  source diskBreakdown = cmd(consentSystem ? "used=$(df -B1 --output=used / | tail -1); du -x -B1 --max-depth=1 /usr /var /root 2>/dev/null | awk -v used=\"$used\" '{s[$2]=$1} END {apps=s[\"/usr\"]+0; cache=(s[\"/var/cache\"]+s[\"/root/.cache\"]); linuxData=s[\"/var\"]-s[\"/var/cache\"]+0; userData=s[\"/root\"]-s[\"/root/.cache\"]+0; other=used-apps-cache-linuxData-userData; if (other<0) other=0; printf \"apps|%.0f\\ncache|%.0f\\nlinux|%.0f\\nuser|%.0f\\nother|%.0f\\n\",apps,cache,linuxData,userData,other}'" : null) every 1h timeout 30s optional
+  source swapInfo = cmd(consentSystem ? "awk '/^SwapTotal:/{t=$2} /^SwapFree:/{f=$2} END{print 0,0,t*1024,(t-f)*1024}' /proc/meminfo" : null) every 2s optional
+  source gpuInfo = cmd(consentSystem ? "for f in /sys/class/kgsl/kgsl-3d0/gpubusy /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage /sys/class/devfreq/*gpu*/load; do [ -r \"$f\" ] || continue; v=$(cat \"$f\" 2>/dev/null); case \"$f\" in */gpubusy) printf 'ticks %s\\n' \"$v\";; *) printf 'percent %s\\n' \"$v\";; esac; exit; done" : null) every 2s optional
   state refreshSeconds = 10 persist
   state energySaver = true persist
   state hibernating = false
@@ -60,7 +62,7 @@ face "Central de Gerenciamento de IA" {
         try:
             is_loopback = ipaddress.ip_address(host).is_loopback
         except ValueError:
-            is_loopback = host == 'localhost'
+            is_loopback = False
         if (parsed.scheme != 'http' or not is_loopback or parsed.username or parsed.password
                 or parsed.query or parsed.fragment):
             raise ValueError('OpenCode URL must be plain HTTP on loopback')
@@ -80,13 +82,16 @@ face "Central de Gerenciamento de IA" {
                 base + path,
                 headers={'Authorization': auth, 'Accept': 'application/json'},
             )
-            with opener.open(request, timeout=3) as response:
-                return json.load(response)
+            with opener.open(request, timeout=1) as response:
+                payload = response.read(4 * 1024 * 1024 + 1)
+                if len(payload) > 4 * 1024 * 1024:
+                    raise ValueError('OpenCode response exceeded size limit')
+                return json.loads(payload)
 
         active_map = (get('/api/session/active') or {}).get('data') or {}
-        sessions = (get('/api/session?limit=50&order=desc') or {}).get('data') or []
+        sessions = []
         session_map = {str(session.get('id')): session for session in sessions if session.get('id')}
-        active_ids = {str(sid) for sid in active_map}
+        active_ids = set(sorted(str(sid) for sid in active_map)[:5])
         for sid in sorted(active_ids - session_map.keys()):
             try:
                 result = get('/api/session/' + urllib.parse.quote(sid, safe='')) or {}
@@ -98,7 +103,7 @@ face "Central de Gerenciamento de IA" {
         context_ids = set()
         for sid in sorted(active_ids):
             parent = (session_map.get(sid) or {}).get('parentID') or (session_map.get(sid) or {}).get('parentId')
-            for _ in range(4):
+            for _ in range(2):
                 parent = str(parent) if parent else ''
                 if not parent or parent in active_ids or parent in context_ids:
                     break
@@ -185,12 +190,12 @@ face "Central de Gerenciamento de IA" {
         print(json.dumps({'ok': False, 'source': 'opencode-api', 'error': type(error).__name__}))
     PY
   """
-  source live2 = cmd((!energySaver || !hibernating) && refreshSeconds == 2 ? liveQuery : null) every 2s json timeout 10s optional
-  source live5 = cmd((!energySaver || !hibernating) && refreshSeconds == 5 ? liveQuery : null) every 5s json timeout 10s optional
-  source live10 = cmd((!energySaver || !hibernating) && refreshSeconds == 10 ? liveQuery : null) every 10s json timeout 10s optional
-  source live30 = cmd((!energySaver || !hibernating) && refreshSeconds == 30 ? liveQuery : null) every 30s json timeout 10s optional
-  source live60 = cmd((!energySaver || !hibernating) && refreshSeconds == 60 ? liveQuery : null) every 60s json timeout 10s optional
-  source sleepLive = cmd(energySaver && hibernating ? liveQuery : null) every 30s json timeout 10s optional
+  source live2 = cmd(consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 2 ? liveQuery : null) every 2s json timeout 10s optional
+  source live5 = cmd(consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 5 ? liveQuery : null) every 5s json timeout 10s optional
+  source live10 = cmd(consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 10 ? liveQuery : null) every 10s json timeout 10s optional
+  source live30 = cmd(consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 30 ? liveQuery : null) every 30s json timeout 10s optional
+  source live60 = cmd(consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 60 ? liveQuery : null) every 60s json timeout 10s optional
+  source sleepLive = cmd(consentOpenCode && energySaver && hibernating ? liveQuery : null) every 30s json timeout 10s optional
   let scheduledLive = refreshSeconds == 2 ? live2 : refreshSeconds == 5 ? live5 : refreshSeconds == 10 ? live10 : refreshSeconds == 30 ? live30 : live60
   let directLive = energySaver && hibernating ? sleepLive : scheduledLive
   on directLive {
@@ -200,7 +205,7 @@ face "Central de Gerenciamento de IA" {
     }
   }
 
-  source telemetry = cmd((!energySaver || !hibernating) ? """
+  source telemetry = cmd(consentOpenCode && (!energySaver || !hibernating) ? """
     db="$HOME/.local/share/opencode/opencode.db"
     state="$HOME/.cache/ai-agent-center/state.json"
     sessions='[]'
@@ -208,14 +213,14 @@ face "Central de Gerenciamento de IA" {
     daily='[]'
     daily_model='[]'
     if [ -r "$db" ]; then
-      sessions=$(sqlite3 -json "$db" "select agent,model as modelRaw,cost,tokens_input as input,tokens_output as output,tokens_reasoning as reasoning,tokens_cache_read as cacheRead,tokens_cache_write as cacheWrite,time_created as created,time_updated as updated,time_busy,time_idle from session_v2 order by time_updated desc limit 100;" 2>/dev/null || printf '[]')
-      totals=$(sqlite3 -json "$db" "select coalesce(sum(tokens_input),0) as input,coalesce(sum(tokens_output),0) as output,coalesce(sum(tokens_reasoning),0) as reasoning,coalesce(sum(tokens_cache_read),0) as cacheRead,coalesce(sum(tokens_cache_write),0) as cacheWrite,coalesce(sum(cost),0) as cost from session_v2;" 2>/dev/null | jq -c '.[0] // {input:0,output:0,reasoning:0,cacheRead:0,cacheWrite:0,cost:0}')
-      daily=$(sqlite3 -json "$db" "with recursive days(day,n) as (select date('now','localtime'),0 union all select date(day,'-1 day'),n+1 from days where n<29), agg as (select strftime('%Y-%m-%d',time_created/1000,'unixepoch','localtime') as day,coalesce(sum(tokens_input+tokens_output+tokens_reasoning),0) as tokens,coalesce(sum(cost),0) as cost,count(*) as sessions from session_v2 group by day) select days.day,coalesce(agg.tokens,0) as tokens,coalesce(agg.cost,0) as cost,coalesce(agg.sessions,0) as sessions from days left join agg on agg.day=days.day order by days.day desc;" 2>/dev/null || printf '[]')
-      daily_model=$(sqlite3 -json "$db" "with source as (select strftime('%Y-%m-%d',time_created/1000,'unixepoch','localtime') as day,coalesce(json_extract(case when json_valid(model) then model else '{}' end,'$.id'),'modelo indisponível') as model,coalesce(tokens_input+tokens_output+tokens_reasoning,0) as tokens,coalesce(cost,0) as cost from session_v2 where time_created >= (strftime('%s','now','localtime','-29 days')*1000)) select day,model,sum(tokens) as tokens,sum(cost) as cost from source group by day,model;" 2>/dev/null || printf '[]')
+      sessions=$(sqlite3 -readonly -json "$db" "select agent,model as modelRaw,cost,tokens_input as input,tokens_output as output,tokens_reasoning as reasoning,tokens_cache_read as cacheRead,tokens_cache_write as cacheWrite,time_created as created,time_updated as updated,time_busy,time_idle from session_v2 where time_created >= (strftime('%s','now','-29 days')*1000) order by time_updated desc limit 100;" 2>/dev/null || printf '[]')
+      totals=$(sqlite3 -readonly -json "$db" "select coalesce(sum(tokens_input),0) as input,coalesce(sum(tokens_output),0) as output,coalesce(sum(tokens_reasoning),0) as reasoning,coalesce(sum(tokens_cache_read),0) as cacheRead,coalesce(sum(tokens_cache_write),0) as cacheWrite,coalesce(sum(cost),0) as cost from session_v2 where time_created >= (strftime('%s','now','-29 days')*1000);" 2>/dev/null | jq -c '.[0] // {input:0,output:0,reasoning:0,cacheRead:0,cacheWrite:0,cost:0}')
+      daily=$(sqlite3 -readonly -json "$db" "with recursive days(day,n) as (select date('now','localtime'),0 union all select date(day,'-1 day'),n+1 from days where n<29), agg as (select strftime('%Y-%m-%d',time_created/1000,'unixepoch','localtime') as day,coalesce(sum(tokens_input+tokens_output+tokens_reasoning),0) as tokens,coalesce(sum(cost),0) as cost,count(*) as sessions from session_v2 where time_created >= (strftime('%s','now','localtime','-29 days')*1000) group by day) select days.day,coalesce(agg.tokens,0) as tokens,coalesce(agg.cost,0) as cost,coalesce(agg.sessions,0) as sessions from days left join agg on agg.day=days.day order by days.day desc;" 2>/dev/null || printf '[]')
+      daily_model=$(sqlite3 -readonly -json "$db" "with source as (select strftime('%Y-%m-%d',time_created/1000,'unixepoch','localtime') as day,coalesce(json_extract(case when json_valid(model) then model else '{}' end,'$.id'),'modelo indisponível') as model,coalesce(tokens_input+tokens_output+tokens_reasoning,0) as tokens,coalesce(cost,0) as cost from session_v2 where time_created >= (strftime('%s','now','localtime','-29 days')*1000)) select day,model,sum(tokens) as tokens,sum(cost) as cost from source group by day,model;" 2>/dev/null || printf '[]')
     fi
     snapshot='{}'
     snapshot_updated=0
-    if [ -r "$state" ]; then snapshot=$(cat "$state" 2>/dev/null || printf '{}'); snapshot_updated=$(stat -c %Y "$state" 2>/dev/null || printf '0'); fi
+    if [ -r "$state" ] && [ "$(stat -c %s "$state" 2>/dev/null || printf '99999999')" -le 1048576 ]; then snapshot=$(cat "$state" 2>/dev/null || printf '{}'); snapshot_updated=$(stat -c %Y "$state" 2>/dev/null || printf '0'); fi
     jq -cn --argjson raw "$sessions" --argjson totals "$totals" --argjson daily "$daily" --argjson dailyModel "$daily_model" --argjson snapshot "$snapshot" --argjson snapshotUpdated "$snapshot_updated" '
       ($raw | map(. as $row |
         (($row.modelRaw | try fromjson catch {}) as $m |
@@ -267,7 +272,7 @@ face "Central de Gerenciamento de IA" {
   state overviewFocus = "resumo" persist
   state systemDetail = ""
 
-  let d = telemetry ?? {}
+  let d = consentOpenCode ? (telemetry ?? {}) : {}
   let dbSessions = d.sessions ?? []
   let byModel = d.byModel ?? []
   let daily = d.daily ?? []
@@ -275,10 +280,10 @@ face "Central de Gerenciamento de IA" {
   let chartModels = unique(dailyByModel.map(x => x.model))
   let bridge = d.bridge ?? {}
   let bridgeFresh = num(bridge.updated ?? 0) > 0 && now - num(bridge.updated) <= 30
-  let realtime = directLive != null && directLive.ok == true ? directLive : bridgeFresh ? bridge : {}
+  let realtime = consentOpenCode && directLive != null && directLive.ok == true ? directLive : consentOpenCode && bridgeFresh ? bridge : {}
   let bridgeSessions = realtime.sessions ?? []
   let activity = realtime.activity ?? []
-  let installed = agents.installed ?? []
+  let installed = []
   let active = bridgeSessions.filter(x => x.status == "busy" || x.status == "running")
   let models = byModel.map(x => x.model)
   let tools = unique(activity.map(x => x.name).filter(x => x != null && x != ""))
@@ -287,66 +292,76 @@ face "Central de Gerenciamento de IA" {
   let totalReasoning = num(d.totals.reasoning ?? 0)
   let totalTokens = totalInput + totalOutput + totalReasoning
   let totalCost = num(d.totals.cost ?? 0)
-  let live = directLive != null && directLive.ok == true || bridgeFresh && realtime.link == "live"
-  let exchangeRate = currency == "USD" ? 1 : num(fx.rates[currency] ?? 0)
+  let live = consentOpenCode && (directLive != null && directLive.ok == true || bridgeFresh && realtime.link == "live")
+  let exchangeRate = currency == "USD" ? 1 : consentExchange ? num(fx.rates[currency] ?? 0) : 0
   let costMultiplier = exchangeRate
   let shownCost = totalCost * costMultiplier
   let shownCurrency = currency
   let isEnglish = uiLanguage == "en"
-  let processRows = lines(processes ?? "").map(l => {pid: num(words(l)[0]), cpu: num(words(l)[1]), mem: num(words(l)[2]), rss: num(words(l)[3]) * 1024, name: words(l)[4]}).filter(p => p.pid != null)
-  let memoryProcessRows = lines(memoryProcesses ?? "").map(l => {pid: num(words(l)[0]), cpu: num(words(l)[1]), mem: num(words(l)[2]), rss: num(words(l)[3]) * 1024, name: words(l)[4]}).filter(p => p.pid != null)
-  let diskValues = words(diskInfo ?? "")
+  let safeSys = {}
+  let safeDev = {}
+  let safeBat = {}
+  let safeNet = null
+  let processRows = consentSystem ? lines(processes ?? "").map(l => {pid: num(words(l)[0]), cpu: num(words(l)[1]), mem: num(words(l)[2]), rss: num(words(l)[3]) * 1024, name: words(l)[4]}).filter(p => p.pid != null) : []
+  let memoryProcessRows = consentSystem ? lines(memoryProcesses ?? "").map(l => {pid: num(words(l)[0]), cpu: num(words(l)[1]), mem: num(words(l)[2]), rss: num(words(l)[3]) * 1024, name: words(l)[4]}).filter(p => p.pid != null) : []
+  let diskValues = consentSystem ? words(diskInfo ?? "") : []
   let diskUsed = num(diskValues[0])
   let diskFree = num(diskValues[1])
   let diskPercent = num(replace(diskValues[2] ?? "", "%", ""))
-  let diskCategories = lines(diskBreakdown ?? "").map(l => {p: split(l, "|")}).filter(x => len(x.p) >= 2 && num(x.p[1]) != null).map(x => {name: x.p[0], size: max(num(x.p[1]), 0)})
+  let diskCategories = consentSystem ? lines(diskBreakdown ?? "").map(l => {p: split(l, "|")}).filter(x => len(x.p) >= 2 && num(x.p[1]) != null).map(x => {name: x.p[0], size: max(num(x.p[1]), 0)}) : []
   let gpuPrevious = prev(gpuInfo)
   let gpuBefore = words(gpuPrevious ?? "")
-  let gpuNow = words(gpuInfo ?? "")
+  let gpuNow = consentSystem ? words(gpuInfo ?? "") : []
   let gpuBusyDelta = num(gpuNow[1]) - num(gpuBefore[1])
   let gpuTotalDelta = num(gpuNow[2]) - num(gpuBefore[2])
-  let gpuPercent = gpuNow[0] == "percent" ? clamp(num(replace(gpuNow[1] ?? "", "%", "")), 0, 100) : gpuNow[0] == "ticks" && gpuTotalDelta > 0 && gpuBusyDelta >= 0 ? clamp(gpuBusyDelta / gpuTotalDelta * 100, 0, 100) : null
+  let gpuPercent = !consentSystem ? null : gpuNow[0] == "percent" ? clamp(num(replace(gpuNow[1] ?? "", "%", "")), 0, 100) : gpuNow[0] == "ticks" && gpuTotalDelta > 0 && gpuBusyDelta >= 0 ? clamp(gpuBusyDelta / gpuTotalDelta * 100, 0, 100) : null
   let cpuPrevious = prev(cpuTicks)
   let cpuBefore = words(cpuPrevious ?? "")
   let cpuAfter = words(cpuTicks ?? "")
   let cpuDelta = num(cpuAfter[1]) - num(cpuBefore[1])
-  let cpuUsage = cpuDelta > 0 ? clamp((num(cpuAfter[0]) - num(cpuBefore[0])) / cpuDelta * 100, 0, 100) : null
+  let cpuUsage = consentSystem && cpuDelta > 0 ? clamp((num(cpuAfter[0]) - num(cpuBefore[0])) / cpuDelta * 100, 0, 100) : null
   let cpuHistory = history(cpuUsage, 60)
+  let visibleCpuHistory = consentSystem ? cpuHistory : []
   let coreTicksPrevious = prev(coreTicks)
-  let coreCurrent = lines(coreTicks ?? "").map(l => {w: words(l)}).filter(x => len(x.w) >= 3).map(x => {id: x.w[0], busy: num(x.w[1]), total: num(x.w[2])})
+  let coreCurrent = consentSystem ? lines(coreTicks ?? "").map(l => {w: words(l)}).filter(x => len(x.w) >= 3).map(x => {id: x.w[0], busy: num(x.w[1]), total: num(x.w[2])}) : []
   let corePrevious = lines(coreTicksPrevious ?? "").map(l => {w: words(l)}).filter(x => len(x.w) >= 3).map(x => {id: x.w[0], busy: num(x.w[1]), total: num(x.w[2])})
   let coreUsageRows = coreCurrent.map(c => {old: corePrevious.find(p => p.id == c.id), busy: c.busy, total: c.total, id: c.id}).filter(c => c.old != null && c.total > c.old.total).map(c => {id: c.id, percent: clamp((c.busy - c.old.busy) / (c.total - c.old.total) * 100, 0, 100)})
   let gpuHistory = history(gpuPercent, 60)
-  let memoryPercent = sys.memory ? sys.memory.used / max(sys.memory.total, 1) * 100 : null
+  let visibleGpuHistory = consentSystem ? gpuHistory : []
+  let memoryPercent = safeSys.memory ? safeSys.memory.used / max(safeSys.memory.total, 1) * 100 : null
   let memoryHistory = history(memoryPercent, 60)
-  let storagePercent = sys.storage ? sys.storage.used / max(sys.storage.total, 1) * 100 : null
-  let netWas = prev(net)
-  let netDeltaTime = net != null && netWas != null ? num(net.uptime) - num(netWas.uptime) : 0
-  let netDown = netDeltaTime > 0 && num(net.rx) >= num(netWas.rx) ? (num(net.rx) - num(netWas.rx)) / netDeltaTime : null
-  let netUp = netDeltaTime > 0 && num(net.tx) >= num(netWas.tx) ? (num(net.tx) - num(netWas.tx)) / netDeltaTime : null
+  let visibleMemoryHistory = consentSystem ? memoryHistory : []
+  let storagePercent = safeSys.storage ? safeSys.storage.used / max(safeSys.storage.total, 1) * 100 : null
+  let netDeltaTime = 0
+  let netDown = null
+  let netUp = null
   let netDownHistory = history(netDown, 60)
+  let visibleNetDownHistory = consentSystem ? netDownHistory : []
   let netUpHistory = history(netUp, 60)
-  let swapData = words(swapInfo ?? "")
+  let visibleNetUpHistory = consentSystem ? netUpHistory : []
+  let swapData = consentSystem ? words(swapInfo ?? "") : []
   let swapTotal = num(swapData[2])
   let swapUsed = num(swapData[3])
   let swapPercent = swapTotal > 0 ? swapUsed / swapTotal * 100 : 0
   let swapHistory = history(swapPercent, 60)
+  let visibleSwapHistory = consentSystem ? swapHistory : []
   let hardwareMetrics = [cpuUsage, memoryPercent, gpuPercent].filter(x => x != null)
   let hardwareEffort = len(hardwareMetrics) > 0 ? sum(hardwareMetrics) / len(hardwareMetrics) : null
   let hardwareHistory = history(hardwareEffort, 60)
+  let visibleHardwareHistory = consentSystem ? hardwareHistory : []
   let hardwareTint = hardwareEffort == null ? muted : hardwareEffort >= 80 ? red : hardwareEffort >= 60 ? yellow : hardwareEffort >= 35 ? accent : green
   let selectedModel = spendModel == "" ? null : find(byModel, x => x.model == spendModel)
-  let openaiUsageRows = flatten((openaiUsage.data ?? []).map(b => (b.results ?? []).map(r => {model: r.model, input: num(r.input_tokens) ?? 0, output: num(r.output_tokens) ?? 0, requests: num(r.num_model_requests) ?? 0})))
-  let openaiCostRows = flatten((openaiCosts.data ?? []).map(b => (b.results ?? []).map(r => {model: r.model, cost: num(r.amount.value) ?? 0, currency: r.amount.currency ?? "usd"})))
-  let anthropicUsageRows = (anthropicUsage.data ?? []).map(r => {model: r.group.model, input: (num(r.usage.uncached_input_tokens) ?? 0) + (num(r.usage.cache_creation.ephemeral_1h_input_tokens) ?? 0) + (num(r.usage.cache_creation.ephemeral_5m_input_tokens) ?? 0), cached: num(r.usage.cache_read_input_tokens) ?? 0, output: num(r.usage.output_tokens) ?? 0, requests: num(r.usage.requests) ?? 0})
-  let anthropicCostRows = (anthropicCosts.data ?? []).map(r => {model: r.group.model, cost: (num(r.cost.amount) ?? 0) / 100, currency: r.cost.currency ?? "USD"})
+  let openaiUsageRows = consentOpenAI ? flatten((openaiUsage.data ?? []).map(b => (b.results ?? []).map(r => {model: r.model, input: num(r.input_tokens) ?? 0, output: num(r.output_tokens) ?? 0, requests: num(r.num_model_requests) ?? 0}))) : []
+  let openaiCostRows = consentOpenAI ? flatten((openaiCosts.data ?? []).map(b => (b.results ?? []).map(r => {model: r.model, cost: num(r.amount.value) ?? 0, currency: r.amount.currency ?? "usd"}))) : []
+  let anthropicUsageRows = consentAnthropic ? (anthropicUsage.data ?? []).map(r => {model: r.group.model, input: (num(r.usage.uncached_input_tokens) ?? 0) + (num(r.usage.cache_creation.ephemeral_1h_input_tokens) ?? 0) + (num(r.usage.cache_creation.ephemeral_5m_input_tokens) ?? 0), cached: num(r.usage.cache_read_input_tokens) ?? 0, output: num(r.usage.output_tokens) ?? 0, requests: num(r.usage.requests) ?? 0}) : []
+  let anthropicCostRows = consentAnthropic ? (anthropicCosts.data ?? []).map(r => {model: r.group.model, cost: (num(r.cost.amount) ?? 0) / 100, currency: r.cost.currency ?? "USD"}) : []
   let selectedOpenAIUsage = selectedModel == null ? [] : openaiUsageRows.filter(x => x.model == selectedModel.model)
   let selectedOpenAICost = selectedModel == null ? [] : openaiCostRows.filter(x => x.model == selectedModel.model)
   let selectedAnthropicUsage = selectedModel == null ? [] : anthropicUsageRows.filter(x => x.model == selectedModel.model)
   let selectedAnthropicCost = selectedModel == null ? [] : anthropicCostRows.filter(x => x.model == selectedModel.model)
   let openaiModelNames = unique(openaiUsageRows.map(x => x.model).filter(x => x != null && x != ""))
   let anthropicModelNames = unique(anthropicUsageRows.map(x => x.model).filter(x => x != null && x != ""))
-  let openrouterRemaining = openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? (openrouterKeyInfo.out.data.effective_budget != null ? num(openrouterKeyInfo.out.data.effective_budget.remaining_usd) : num(openrouterKeyInfo.out.data.limit_remaining)) : null
+  let openrouterRemaining = consentOpenRouter && openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? (openrouterKeyInfo.out.data.effective_budget != null ? num(openrouterKeyInfo.out.data.effective_budget.remaining_usd) : num(openrouterKeyInfo.out.data.limit_remaining)) : null
   let maxDayTokens = max(daily.map(x => num(x.tokens))) ?? 1
   let selectedDailyBase = daily.take(7).reverse()
   let selectedDaily = spendModel == "" ? selectedDailyBase : selectedDailyBase.map(day => merge(day, {tokens: sum(dailyByModel.filter(x => x.day == day.day && x.model == spendModel).map(x => num(x.tokens))) ?? 0}))
@@ -425,7 +440,7 @@ face "Central de Gerenciamento de IA" {
         weight: 1
         gap: 2
         Text { text: isEnglish ? "AI DASHBOARD" : "DASHBOARD IA"; style: title; color: accent; maxLines: 1 }
-        Text { text: "${live ? (isEnglish ? '● connected' : '● sistema conectado') : (isEnglish ? '○ integration unavailable' : '○ integração indisponível')}  ·  ${sys.theme ?? (isEnglish ? 'system theme' : 'tema do sistema')}"; style: small; color: live ? green : muted; maxLines: 1 }
+        Text { text: "${live ? (isEnglish ? '● connected' : '● sistema conectado') : (isEnglish ? '○ data access disabled or unavailable' : '○ acesso a dados desligado ou indisponível')}  ·  ${safeSys.theme ?? (isEnglish ? 'system theme' : 'tema do sistema')}"; style: small; color: live ? green : muted; maxLines: 1 }
       }
       Column { align: end; gap: 1; Text { text: fmtTime(now, "HH:mm"); style: label; color: foreground }; Text { text: "${energySaver && hibernating ? 'hibernando' : 'atualiza ' + refreshSeconds + 's'}"; style: small; color: energySaver && hibernating ? yellow : muted } }
       Text { text: "⚙"; style: title; color: accent; padding: [8, 8]; onTap: { screenView = "settings"; screen() } }
@@ -447,6 +462,13 @@ face "Central de Gerenciamento de IA" {
           onTap: tab = i
           Text { text: name; fontSize: 10; maxLines: 1; align: center; color: tab == i ? color0 : foreground }
         }
+      }
+    }
+
+    if !consentOpenCode || !consentSystem {
+      Row { fill: width; gap: 8; padding: [7, 8]; background: alpha(yellow, 0.12); radius: 10 * corners
+        Text { text: isEnglish ? "Privacy: local data sources stay off until individually allowed in Settings." : "Privacidade: fontes locais ficam desligadas até serem autorizadas individualmente em Configurações."; style: small; color: yellow; weight: 1; maxLines: 2 }
+        Button { text: isEnglish ? "review" : "revisar"; onTap: { screenView = "settings"; screen() } }
       }
     }
 
@@ -493,17 +515,17 @@ face "Central de Gerenciamento de IA" {
           padding: [11, 10]
           background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor;
           radius: 14 * corners
-          Header { label: isEnglish ? "SYSTEM" : "SISTEMA"; note: "${dev.model ?? (isEnglish ? 'device' : 'dispositivo')}" }
+          Header { label: isEnglish ? "SYSTEM" : "SISTEMA"; note: "${safeDev.model ?? (isEnglish ? 'device' : 'dispositivo')}" }
           Row { fill: width; gap: 6
-            Card { label: isEnglish ? "memory used" : "memória usada"; value: sys.memory ? "${fmtBytes(sys.memory.used)}" : "—"; tint: accent; weight: 1 }
-            Card { label: isEnglish ? "storage" : "armazenamento"; value: sys.storage ? "${fmtBytes(sys.storage.used)}" : "—"; tint: accent; weight: 1 }
-            Card { label: isEnglish ? "cores" : "núcleos"; value: sys.cpu ? "${sys.cpu.cores}" : "—"; tint: green; weight: 1 }
+            Card { label: isEnglish ? "memory used" : "memória usada"; value: safeSys.memory ? "${fmtBytes(safeSys.memory.used)}" : "—"; tint: accent; weight: 1 }
+            Card { label: isEnglish ? "storage" : "armazenamento"; value: safeSys.storage ? "${fmtBytes(safeSys.storage.used)}" : "—"; tint: accent; weight: 1 }
+            Card { label: isEnglish ? "cores" : "núcleos"; value: safeSys.cpu ? "${safeSys.cpu.cores}" : "—"; tint: green; weight: 1 }
           }
-          Text { text: isEnglish ? "Data from Android and local OpenCode. Tap a card for its context." : "Dados do Android e do OpenCode local. Toque em um cartão para ver o contexto."; style: small; color: muted; maxLines: 2 }
+          Text { text: consentSystem ? (isEnglish ? "Device metrics are shown because system telemetry is allowed." : "Métricas do dispositivo aparecem porque a telemetria foi autorizada.") : (isEnglish ? "System telemetry is off. Allow it in Settings to display these metrics." : "Telemetria do sistema desligada. Autorize em Configurações para exibir as métricas."); style: small; color: muted; maxLines: 2 }
         }
         Column { fill: width; gap: 6; padding: [10, 10]; background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor; radius: 14 * corners
           Row { fill: width; align: center; Text { text: isEnglish ? "LIVE HARDWARE EFFORT" : "ESFORÇO DO HARDWARE AO VIVO"; style: label; color: accent; weight: 1 }; Text { text: hardwareEffort == null ? "—" : "${round(hardwareEffort)}%"; style: label; color: hardwareTint } }
-          Sparkline { values: hardwareHistory; min: 0; max: 100; color: hardwareTint; area: true; fill: width; height: 34 }
+          Sparkline { values: visibleHardwareHistory; min: 0; max: 100; color: hardwareTint; area: true; fill: width; height: 34 }
           Text { text: isEnglish ? "Mean of available CPU, RAM and GPU metrics · every 2s" : "Média das métricas disponíveis de CPU, RAM e GPU · a cada 2 s"; style: small; color: muted; maxLines: 1 }
         }
         if overviewFocus != "resumo" {
@@ -519,7 +541,7 @@ face "Central de Gerenciamento de IA" {
           padding: [11, 10]
           background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor;
           radius: 14 * corners
-          Text { text: isEnglish ? "No agent reported · unavailable" : "Nenhum agente reportado · indisponível"; color: muted }
+          Text { text: isEnglish ? "Installed-agent catalog is not accessed by this privacy-first build." : "Esta versão prioriza privacidade e não acessa o catálogo de agentes instalados."; color: muted }
         } }
         for a in installed key a.bin {
           Row {
@@ -529,7 +551,7 @@ face "Central de Gerenciamento de IA" {
             background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor;
             radius: 14 * corners
             Image { src: a.icon; size: 30 }
-            Column { weight: 1; gap: 2; Text { text: a.name; maxLines: 1; color: foreground }; Text { text: a.description ?? a.command ?? ""; style: small; color: muted; maxLines: 2 } }
+            Column { weight: 1; gap: 2; Text { text: a.name; maxLines: 1; color: foreground }; Text { text: a.description ?? (isEnglish ? "Installed agent" : "Agente instalado"); style: small; color: muted; maxLines: 2 } }
             Button { text: isEnglish ? "open" : "abrir"; color: accent; onTap: open(a.key) }
           }
         }
@@ -542,7 +564,7 @@ face "Central de Gerenciamento de IA" {
           Text { text: isEnglish ? "No session is running now" : "Nenhuma sessão em execução no momento"; style: small; color: muted }
         } }
         for s in active.take(8) key s.id {
-          Row { fill: width; gap: 7; padding: [8, 8]; background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor; radius: 14 * corners; Text { text: s.title ?? s.id; weight: 1; maxLines: 1 }; Chip { label: s.model ?? "modelo indisponível"; tint: green } }
+          Row { fill: width; gap: 7; padding: [8, 8]; background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor; radius: 14 * corners; Text { text: s.title ?? (isEnglish ? "Active session" : "Sessão ativa"); weight: 1; maxLines: 1 }; Chip { label: s.model ?? "modelo indisponível"; tint: green } }
         }
       } else if tab == 2 {
         Header { label: isEnglish ? "MODELS" : "MODELOS"; note: isEnglish ? "${len(models)} observed" : "${len(models)} observados" }
@@ -594,10 +616,10 @@ face "Central de Gerenciamento de IA" {
               } else if lower(selectedModel.provider ?? "") == "anthropic" {
                 Text { text: len(selectedAnthropicUsage) > 0 ? "${selectedModel.model}: ${fmtNum(sum(selectedAnthropicUsage.map(x => x.input + x.cached + x.output)), {compact: true})} API tokens · ${fmtNum(sum(selectedAnthropicUsage.map(x => x.requests)))} requests" : (anthropicKey == null ? (isEnglish ? "Connect an Anthropic analytics key in Settings." : "Vincule uma chave de analytics Anthropic em Configurações.") : (isEnglish ? "No provider usage row for this model or analytics permission is missing." : "Sem dados deste modelo ou falta permissão de analytics.")); style: small; color: foreground; maxLines: 2 }
                 Text { text: len(selectedAnthropicCost) > 0 ? "${fmtNum(sum(selectedAnthropicCost.map(x => x.cost)), 4)} USD · ${isEnglish ? 'reported cost' : 'custo informado'}" : (isEnglish ? "Anthropic does not report a remaining per-model quota here." : "A Anthropic não informa quota restante por modelo neste endpoint."); style: small; color: muted; maxLines: 2 }
-              } else if lower(selectedModel.provider ?? "") == "openrouter" && openrouterKeyInfo != null && openrouterKeyInfo.code == 200 {
+              } else if lower(selectedModel.provider ?? "") == "openrouter" && consentOpenRouter && openrouterKeyInfo != null && openrouterKeyInfo.code == 200 {
                 Text { text: "${isEnglish ? 'Shared OpenRouter key usage' : 'Uso compartilhado da chave OpenRouter'}: ${fmtNum(openrouterKeyInfo.out.data.usage_monthly, 2)} USD · ${isEnglish ? 'effective remaining' : 'restante efetivo'}: ${openrouterRemaining == null ? (isEnglish ? 'no key budget' : 'sem limite de chave') : fmtNum(openrouterRemaining, 2) + ' USD'}"; style: small; color: foreground; maxLines: 2 }
                 Text { text: isEnglish ? "This credit allowance is shared across models, not a per-model quota." : "Esta franquia é compartilhada entre modelos; não é quota individual por modelo."; style: small; color: muted; maxLines: 2 }
-              } else { Text { text: isEnglish ? "No connected API can be attributed to this model's recorded provider. Per-model remaining quota is not universally available." : "Nenhuma API vinculada pode ser atribuída ao provedor registrado deste modelo. Quota restante por modelo não é um dado universal."; style: small; color: muted; maxLines: 2 }; if openrouterKeyInfo != null && openrouterKeyInfo.code == 200 { Text { text: "OpenRouter · ${fmtNum(openrouterKeyInfo.out.data.usage_monthly, 2)} USD ${isEnglish ? 'used this month across the key' : 'usados neste mês na chave inteira'} · ${openrouterRemaining == null ? (isEnglish ? 'no key budget' : 'sem limite de chave') : fmtNum(openrouterRemaining, 2) + ' USD remaining'}"; style: small; color: muted; maxLines: 2 } } }
+              } else { Text { text: isEnglish ? "No connected API can be attributed to this model's recorded provider. Per-model remaining quota is not universally available." : "Nenhuma API vinculada pode ser atribuída ao provedor registrado deste modelo. Quota restante por modelo não é um dado universal."; style: small; color: muted; maxLines: 2 }; if consentOpenRouter && openrouterKeyInfo != null && openrouterKeyInfo.code == 200 { Text { text: "OpenRouter · ${fmtNum(openrouterKeyInfo.out.data.usage_monthly, 2)} USD ${isEnglish ? 'used this month across the key' : 'usados neste mês na chave inteira'} · ${openrouterRemaining == null ? (isEnglish ? 'no key budget' : 'sem limite de chave') : fmtNum(openrouterRemaining, 2) + ' USD remaining'}"; style: small; color: muted; maxLines: 2 } } }
             }
             Canvas {
               fill: width
@@ -789,8 +811,8 @@ face "Central de Gerenciamento de IA" {
           background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor;
           radius: 14 * corners
           Header { label: isEnglish ? "LIVE INTEGRATIONS" : "INTEGRAÇÕES AO VIVO" }
-          Text { text: "android.agents · OpenCode SQLite · ai-agent-center"; style: small; color: foreground; maxLines: 2 }
-          Text { text: live ? "ponte local conectada" : "ponte local indisponível"; style: small; color: live ? green : muted }
+          Text { text: isEnglish ? "Sources only run after opt-in in Settings." : "As fontes só são lidas após autorização em Configurações."; style: small; color: foreground; maxLines: 2 }
+          Text { text: live ? (isEnglish ? "OpenCode connected" : "OpenCode conectado") : (isEnglish ? "OpenCode permission off or unavailable" : "Permissão OpenCode desligada ou indisponível"); style: small; color: live ? green : muted }
         }
       } else if tab == 4 {
         Header { label: isEnglish ? "SPENDING" : "GASTOS E CONSUMO"; note: isEnglish ? "values recorded by OpenCode" : "valores registrados pelo OpenCode" }
@@ -820,8 +842,8 @@ face "Central de Gerenciamento de IA" {
         }
         Column { fill: width; gap: 7; padding: [11, 10]; background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor; radius: 14 * corners
           Header { label: isEnglish ? "LINKED PROVIDER USAGE / LIMITS" : "USO / LIMITES DAS APIs VINCULADAS"; note: isEnglish ? "last 30 days where available" : "últimos 30 dias quando disponível" }
-          if openrouterKey != null { Text { text: openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? "OpenRouter · ${fmtNum(openrouterKeyInfo.out.data.usage_monthly, 2)} USD ${isEnglish ? 'used this month' : 'usados neste mês'} · ${openrouterRemaining == null ? (isEnglish ? 'no key budget' : 'sem limite de chave') : fmtNum(openrouterRemaining, 2) + ' USD ' + (isEnglish ? 'remaining' : 'restantes')} · ${isEnglish ? 'shared across models' : 'compartilhado entre modelos'}" : "OpenRouter · HTTP ${openrouterKeyInfo.code ?? '…'}"; style: small; color: foreground; maxLines: 2 } }
-          if openaiKey != null {
+          if consentOpenRouter && openrouterKey != null { Text { text: openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? "OpenRouter · ${fmtNum(openrouterKeyInfo.out.data.usage_monthly, 2)} USD ${isEnglish ? 'used this month' : 'usados neste mês'} · ${openrouterRemaining == null ? (isEnglish ? 'no key budget' : 'sem limite de chave') : fmtNum(openrouterRemaining, 2) + ' USD ' + (isEnglish ? 'remaining' : 'restantes')} · ${isEnglish ? 'shared across models' : 'compartilhado entre modelos'}" : "OpenRouter · HTTP ${openrouterKeyInfo.code ?? '…'}"; style: small; color: foreground; maxLines: 2 } }
+          if consentOpenAI && openaiKey != null {
             Text { text: "OpenAI · ${isEnglish ? 'usage' : 'uso'} HTTP ${openaiUsage.code ?? '…'} · ${isEnglish ? 'cost' : 'custo'} HTTP ${openaiCosts.code ?? '…'}"; style: small; color: openaiUsage.code == 200 && openaiCosts.code == 200 ? accent : yellow }
             for modelName in openaiModelNames {
               let modelUsage = openaiUsageRows.filter(x => x.model == modelName)
@@ -830,7 +852,7 @@ face "Central de Gerenciamento de IA" {
             }
             Text { text: isEnglish ? "OpenAI reports model usage/cost, not remaining quota per model." : "OpenAI informa uso/custo por modelo, não quota restante por modelo."; style: small; color: muted; maxLines: 2 }
           }
-          if anthropicKey != null {
+          if consentAnthropic && anthropicKey != null {
             Text { text: "Anthropic · ${isEnglish ? 'usage' : 'uso'} HTTP ${anthropicUsage.code ?? '…'} · ${isEnglish ? 'cost' : 'custo'} HTTP ${anthropicCosts.code ?? '…'}"; style: small; color: anthropicUsage.code == 200 && anthropicCosts.code == 200 ? accent : yellow }
             for modelName in anthropicModelNames {
               let modelUsage = anthropicUsageRows.filter(x => x.model == modelName)
@@ -839,7 +861,7 @@ face "Central de Gerenciamento de IA" {
             }
             Text { text: isEnglish ? "Anthropic reports organization usage/cost by model, but no remaining per-model quota." : "Anthropic informa uso/custo da organização por modelo, mas não quota restante individual."; style: small; color: muted; maxLines: 2 }
           }
-          if openrouterKey == null && openaiKey == null && anthropicKey == null { Text { text: isEnglish ? "No provider API linked. Configure keys in Settings." : "Nenhuma API vinculada. Configure as chaves em Configurações."; style: small; color: muted } }
+          if !(consentOpenRouter && openrouterKey != null) && !(consentOpenAI && openaiKey != null) && !(consentAnthropic && anthropicKey != null) { Text { text: isEnglish ? "Provider usage requests are not authorized or no key is configured." : "Consultas de uso aos provedores não autorizadas ou sem chave configurada."; style: small; color: muted } }
         }
         Column {
           gap: 8
@@ -877,22 +899,22 @@ face "Central de Gerenciamento de IA" {
           }
           if selectedModel {
             Text { text: "${isEnglish ? 'selected' : 'selecionado'} · ${selectedModel.model} · ${fmtNum(selectedModel.sessions)} ${isEnglish ? 'sessions' : 'sessões'}"; style: small; color: accent; maxLines: 1 }
-            Text { text: lower(selectedModel.provider ?? "") == "openai" && len(selectedOpenAIUsage) > 0 ? "OpenAI API · ${fmtNum(sum(selectedOpenAIUsage.map(x => x.input + x.output)), {compact: true})} tokens · ${fmtNum(sum(selectedOpenAICost.map(x => x.cost)), 4)} USD · quota restante não fornecida pela API" : lower(selectedModel.provider ?? "") == "anthropic" && len(selectedAnthropicUsage) > 0 ? "Anthropic API · ${fmtNum(sum(selectedAnthropicUsage.map(x => x.input + x.cached + x.output)), {compact: true})} tokens · ${fmtNum(sum(selectedAnthropicCost.map(x => x.cost)), 4)} USD · quota restante não fornecida pela API" : lower(selectedModel.provider ?? "") == "openrouter" && openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? "OpenRouter · ${fmtNum(openrouterKeyInfo.out.data.usage_monthly, 2)} USD usados neste mês · ${openrouterRemaining == null ? 'sem limite de chave' : fmtNum(openrouterRemaining, 2) + ' USD restantes'} (compartilhado entre modelos)" : isEnglish ? "Provider-level details are not attributable to this model, or the provider has no per-model remaining-quota endpoint." : "Os detalhes do provedor não podem ser atribuídos a este modelo, ou não há endpoint de quota restante por modelo."; style: small; color: muted; maxLines: 2 }
+            Text { text: lower(selectedModel.provider ?? "") == "openai" && consentOpenAI && len(selectedOpenAIUsage) > 0 ? "OpenAI API · ${fmtNum(sum(selectedOpenAIUsage.map(x => x.input + x.output)), {compact: true})} tokens · ${fmtNum(sum(selectedOpenAICost.map(x => x.cost)), 4)} USD · quota restante não fornecida pela API" : lower(selectedModel.provider ?? "") == "anthropic" && consentAnthropic && len(selectedAnthropicUsage) > 0 ? "Anthropic API · ${fmtNum(sum(selectedAnthropicUsage.map(x => x.input + x.cached + x.output)), {compact: true})} tokens · ${fmtNum(sum(selectedAnthropicCost.map(x => x.cost)), 4)} USD · quota restante não fornecida pela API" : lower(selectedModel.provider ?? "") == "openrouter" && consentOpenRouter && openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? "OpenRouter · ${fmtNum(openrouterKeyInfo.out.data.usage_monthly, 2)} USD usados neste mês · ${openrouterRemaining == null ? 'sem limite de chave' : fmtNum(openrouterRemaining, 2) + ' USD restantes'} (compartilhado entre modelos)" : isEnglish ? "Provider-level details are not authorized/attributable to this model, or the provider has no per-model remaining-quota endpoint." : "Detalhes do provedor não autorizados/atribuíveis a este modelo ou sem endpoint de quota restante por modelo."; style: small; color: muted; maxLines: 2 }
           }
         }
       } else {
-        Header { label: isEnglish ? "SYSTEM" : "SISTEMA"; note: "${isEnglish ? 'local usage' : 'uso local'} · ${dev.model ?? (isEnglish ? 'device' : 'dispositivo')}" }
+        Header { label: isEnglish ? "SYSTEM" : "SISTEMA"; note: "${isEnglish ? 'local usage' : 'uso local'} · ${safeDev.model ?? (isEnglish ? 'device' : 'dispositivo')}" }
         Row { fill: width; gap: 8
-          SystemMetric { id: "cpu"; title: "CPU"; value: cpuUsage == null ? "—" : "${round(cpuUsage)}%"; subtitle: "${len(coreCurrent)} ${isEnglish ? 'cores' : 'núcleos'}"; percent: cpuUsage; tint: cpuUsage > 85 ? red : cpuUsage > 65 ? yellow : green; samples: cpuHistory }
-          SystemMetric { id: "memory"; title: "RAM"; value: memoryPercent == null ? "—" : "${round(memoryPercent)}%"; subtitle: sys.memory ? "${fmtBytes(sys.memory.used)} / ${fmtBytes(sys.memory.total)}" : (isEnglish ? "Unavailable" : "Indisponível"); percent: memoryPercent; tint: memoryPercent > 85 ? red : accent; samples: memoryHistory }
+          SystemMetric { id: "cpu"; title: "CPU"; value: cpuUsage == null ? "—" : "${round(cpuUsage)}%"; subtitle: "${len(coreCurrent)} ${isEnglish ? 'cores' : 'núcleos'}"; percent: cpuUsage; tint: cpuUsage > 85 ? red : cpuUsage > 65 ? yellow : green; samples: visibleCpuHistory }
+          SystemMetric { id: "memory"; title: "RAM"; value: memoryPercent == null ? "—" : "${round(memoryPercent)}%"; subtitle: safeSys.memory ? "${fmtBytes(safeSys.memory.used)} / ${fmtBytes(safeSys.memory.total)}" : (isEnglish ? "Unavailable" : "Indisponível"); percent: memoryPercent; tint: memoryPercent > 85 ? red : accent; samples: visibleMemoryHistory }
         }
         Row { fill: width; gap: 8
-          SystemMetric { id: "swap"; title: "SWAP"; value: swapTotal > 0 ? "${round(swapPercent)}%" : "—"; subtitle: swapTotal > 0 ? "${fmtBytes(swapUsed)} / ${fmtBytes(swapTotal)}" : (isEnglish ? "Not configured" : "Não configurada"); percent: swapTotal > 0 ? swapPercent : null; tint: swapPercent > 80 ? yellow : accent; samples: swapTotal > 0 ? swapHistory : null }
+          SystemMetric { id: "swap"; title: "SWAP"; value: swapTotal > 0 ? "${round(swapPercent)}%" : "—"; subtitle: swapTotal > 0 ? "${fmtBytes(swapUsed)} / ${fmtBytes(swapTotal)}" : (isEnglish ? "Not configured" : "Não configurada"); percent: swapTotal > 0 ? swapPercent : null; tint: swapPercent > 80 ? yellow : accent; samples: consentSystem && swapTotal > 0 ? visibleSwapHistory : null }
           SystemMetric { id: "storage"; title: isEnglish ? "STORAGE" : "ARMAZENAMENTO"; value: diskPercent == null ? "—" : "${round(diskPercent)}%"; subtitle: diskUsed == null || diskFree == null ? (isEnglish ? "Unavailable" : "Indisponível") : "${fmtBytes(diskUsed)} ${isEnglish ? 'used' : 'usados'} · ${fmtBytes(diskFree)} ${isEnglish ? 'free' : 'livres'}"; percent: diskPercent; tint: diskPercent > 90 ? red : accent }
         }
         Row { fill: width; gap: 8
-          SystemMetric { id: "battery"; title: isEnglish ? "BATTERY" : "BATERIA"; value: bat.level == null ? "—" : "${bat.level}%"; subtitle: bat.status ?? (isEnglish ? "Status unavailable" : "Estado indisponível"); percent: bat.level; tint: bat.level != null && bat.level < 20 ? red : green; samples: null }
-          SystemMetric { id: "network"; title: isEnglish ? "NETWORK" : "REDE"; value: netDown == null ? "↓ —" : "↓ ${fmtBytes(netDown)}/s"; subtitle: netUp == null ? "↑ —" : "↑ ${fmtBytes(netUp)}/s"; percent: null; tint: accent; samples: netDownHistory; samplesMax: max(netDownHistory) ?? 1 }
+          SystemMetric { id: "battery"; title: isEnglish ? "BATTERY" : "BATERIA"; value: safeBat.level == null ? "—" : "${safeBat.level}%"; subtitle: safeBat.status ?? (isEnglish ? "Status unavailable" : "Estado indisponível"); percent: safeBat.level; tint: safeBat.level != null && safeBat.level < 20 ? red : green; samples: null }
+          SystemMetric { id: "network"; title: isEnglish ? "NETWORK" : "REDE"; value: netDown == null ? "↓ —" : "↓ ${fmtBytes(netDown)}/s"; subtitle: netUp == null ? "↑ —" : "↑ ${fmtBytes(netUp)}/s"; percent: null; tint: accent; samples: visibleNetDownHistory; samplesMax: max(visibleNetDownHistory) ?? 1 }
         }
         if systemDetail != "" {
           Column { fill: width; gap: 7; padding: 11; background: alpha(accent, 0.12); border: borderWidth; borderColor: edgeColor; radius: 14 * corners
@@ -900,7 +922,7 @@ face "Central de Gerenciamento de IA" {
             if systemDetail == "memory" {
               Text { text: isEnglish ? "Linux processes · resident memory (RSS)" : "Processos Linux · memória residente (RSS)"; style: small; color: muted }
               for p, i in memoryProcessRows.take(8) key p.pid { Row { fill: width; gap: 6; Text { text: p.name; style: small; color: foreground; weight: 1; maxLines: 1 }; Text { text: fmtBytes(p.rss); style: small; color: accent }; Text { text: "${fixed(p.mem, 1)}%"; style: small; color: muted; width: 48; align: end } } }
-              Text { text: sys.memory ? "${fmtBytes(sys.memory.used)} ${isEnglish ? 'used of' : 'usados de'} ${fmtBytes(sys.memory.total)}" : (isEnglish ? "Android memory details unavailable" : "Detalhes de memória do Android indisponíveis"); style: small; color: muted }
+              Text { text: safeSys.memory ? "${fmtBytes(safeSys.memory.used)} ${isEnglish ? 'used of' : 'usados de'} ${fmtBytes(safeSys.memory.total)}" : (isEnglish ? "Android memory details unavailable or not authorized" : "Detalhes de memória Android indisponíveis ou não autorizados"); style: small; color: muted }
             }
             if systemDetail == "cpu" {
               Text { text: isEnglish ? "Top processes by CPU · sampled every 2 seconds" : "Maiores processos por CPU · amostragem a cada 2 segundos"; style: small; color: muted }
@@ -918,12 +940,12 @@ face "Central de Gerenciamento de IA" {
                 }
               }
               for p, i in processRows.take(8) key p.pid { Row { fill: width; gap: 6; Text { text: p.name; style: small; color: foreground; weight: 1; maxLines: 1 }; Text { text: "${fixed(p.cpu, 1)}%"; style: small; color: p.cpu > 70 ? red : accent }; Text { text: fmtBytes(p.rss); style: small; color: muted } } }
-              Text { text: "${sys.cpu.soc ?? dev.soc ?? (isEnglish ? 'CPU model unavailable' : 'Modelo da CPU indisponível')} · ${sys.cpu ? fmtNum(sys.cpu.cores) : '—'} ${isEnglish ? 'cores' : 'núcleos'}"; style: small; color: muted }
+              Text { text: "${safeSys.cpu.soc ?? safeDev.soc ?? (isEnglish ? 'CPU model unavailable' : 'Modelo da CPU indisponível')} · ${safeSys.cpu ? fmtNum(safeSys.cpu.cores) : '—'} ${isEnglish ? 'cores' : 'núcleos'}"; style: small; color: muted }
             }
             if systemDetail == "swap" { Text { text: swapTotal > 0 ? "${fmtBytes(swapUsed)} ${isEnglish ? 'used of' : 'usados de'} ${fmtBytes(swapTotal)} · ${fixed(swapPercent, 1)}%" : (isEnglish ? "No swap configured in this Linux environment." : "Não há swap configurada neste ambiente Linux."); style: small; color: foreground } }
             if systemDetail == "storage" {
               Text { text: diskUsed == null ? (isEnglish ? "Linux root filesystem unavailable." : "Sistema de arquivos raiz do Linux indisponível.") : "${fmtBytes(diskUsed)} ${isEnglish ? 'used' : 'usados'} · ${fmtBytes(diskFree)} ${isEnglish ? 'free' : 'livres'} · ${diskPercent}% · /"; style: small; color: foreground }
-              Text { text: sys.storage ? "${isEnglish ? 'Android storage' : 'Armazenamento Android'}: ${fmtBytes(sys.storage.used)} / ${fmtBytes(sys.storage.total)}" : (isEnglish ? "Android storage detail unavailable" : "Detalhes do armazenamento Android indisponíveis"); style: small; color: muted }
+              Text { text: safeSys.storage ? "${isEnglish ? 'Android storage' : 'Armazenamento Android'}: ${fmtBytes(safeSys.storage.used)} / ${fmtBytes(safeSys.storage.total)}" : (isEnglish ? "Android storage detail unavailable or not authorized" : "Detalhes do armazenamento Android indisponíveis ou não autorizados"); style: small; color: muted }
               if len(diskCategories) > 0 {
                 Column { fill: width; gap: 4; padding: [8, 8]; background: alpha(surface, 0.32); radius: 10 * corners
                   for c, i in diskCategories {
@@ -935,8 +957,8 @@ face "Central de Gerenciamento de IA" {
                 }
               }
             }
-            if systemDetail == "network" { Text { text: net == null ? (isEnglish ? "Android network counters unavailable." : "Contadores de rede do Android indisponíveis.") : "${isEnglish ? 'Download' : 'Recebimento'}: ${netDown == null ? '—' : fmtBytes(netDown) + '/s'} · ${isEnglish ? 'Upload' : 'Envio'}: ${netUp == null ? '—' : fmtBytes(netUp) + '/s'}"; style: small; color: foreground }; Row { fill: width; gap: 8; Sparkline { values: netDownHistory; min: 0; color: green; area: true; weight: 1; height: 42 }; Sparkline { values: netUpHistory; min: 0; color: blue; area: true; weight: 1; height: 42 } } }
-            if systemDetail == "battery" { Text { text: "${isEnglish ? 'Level' : 'Carga'}: ${bat.level == null ? '—' : bat.level + '%'} · ${bat.status ?? '—'}"; style: small; color: foreground }; Text { text: "${isEnglish ? 'Temperature' : 'Temperatura'}: ${bat.temp == null ? '—' : fixed(bat.temp, 1) + '°C'} · ${isEnglish ? 'Health' : 'Saúde'}: ${bat.health ?? '—'} · ${isEnglish ? 'technology' : 'tecnologia'}: ${bat.technology ?? '—'} · ${isEnglish ? 'voltage' : 'tensão'}: ${bat.voltage == null ? '—' : bat.voltage + ' V'}"; style: small; color: muted } }
+            if systemDetail == "network" { Text { text: safeNet == null ? (isEnglish ? "Android network counters are not collected in this privacy-first build." : "Esta versão prioriza privacidade e não coleta contadores de rede Android.") : "${isEnglish ? 'Download' : 'Recebimento'}: ${netDown == null ? '—' : fmtBytes(netDown) + '/s'} · ${isEnglish ? 'Upload' : 'Envio'}: ${netUp == null ? '—' : fmtBytes(netUp) + '/s'}"; style: small; color: foreground }; Row { fill: width; gap: 8; Sparkline { values: visibleNetDownHistory; min: 0; color: green; area: true; weight: 1; height: 42 }; Sparkline { values: visibleNetUpHistory; min: 0; color: blue; area: true; weight: 1; height: 42 } } }
+            if systemDetail == "battery" { Text { text: "${isEnglish ? 'Level' : 'Carga'}: ${safeBat.level == null ? '—' : safeBat.level + '%'} · ${safeBat.status ?? '—'}"; style: small; color: foreground }; Text { text: "${isEnglish ? 'Temperature' : 'Temperatura'}: ${safeBat.temp == null ? '—' : fixed(safeBat.temp, 1) + '°C'} · ${isEnglish ? 'Health' : 'Saúde'}: ${safeBat.health ?? '—'} · ${isEnglish ? 'technology' : 'tecnologia'}: ${safeBat.technology ?? '—'} · ${isEnglish ? 'voltage' : 'tensão'}: ${safeBat.voltage == null ? '—' : safeBat.voltage + ' V'}"; style: small; color: muted } }
             if systemDetail == "processes" { Text { text: isEnglish ? "Top CPU consumers" : "Maiores consumidores de CPU"; style: label; color: accent }; for p, i in processRows.take(8) key p.pid { Text { text: "${p.name} · ${fixed(p.cpu, 1)}% CPU · ${fmtBytes(p.rss)} RAM"; style: small; color: foreground } }; Text { text: isEnglish ? "Top memory consumers" : "Maiores consumidores de memória"; style: label; color: accent }; for p, i in memoryProcessRows.take(8) key p.pid { Text { text: "${p.name} · ${fmtBytes(p.rss)} · ${fixed(p.mem, 1)}%"; style: small; color: foreground } } }
           }
         }
@@ -955,7 +977,7 @@ face "Central de Gerenciamento de IA" {
             }
           }
         }
-        Text { text: isEnglish ? "System metrics from Android; process list from local Linux." : "Métricas do sistema pelo Android; processos do Linux local."; style: small; color: muted; maxLines: 2 }
+        Text { text: consentSystem ? (isEnglish ? "Linux system/process telemetry allowed; Android device sources are not collected." : "Telemetria Linux autorizada; fontes Android não são coletadas.") : (isEnglish ? "Linux telemetry is off; Android device sources are not collected." : "Telemetria Linux desligada; fontes Android não são coletadas."); style: small; color: muted; maxLines: 2 }
       }
     }
     Spacer { height: screenInset }
@@ -973,6 +995,22 @@ face "Central de Gerenciamento de IA" {
         Row { fill: width; align: center
           Text { text: isEnglish ? "SETTINGS" : "CONFIGURAÇÕES"; style: title; color: accent; weight: 1 }
           Button { text: isEnglish ? "close" : "fechar"; onTap: close() }
+        }
+        Column { fill: width; gap: 8; padding: 12; background: alpha(yellow, 0.10); border: 1; borderColor: alpha(yellow, 0.45); radius: 14 * corners
+          Text { text: isEnglish ? "PRIVACY · LOCAL DATA PERMISSIONS" : "PRIVACIDADE · PERMISSÕES DE DADOS LOCAIS"; style: label; color: yellow }
+          Text { text: isEnglish ? "All permissions start off. Turning one on allows only the source described below. Turning it off stops future reads/requests and hides its values. Nothing is sent to the widget author." : "Todas as permissões começam desligadas. Ativar uma permite somente a fonte descrita. Desativá-la interrompe novas leituras/consultas e oculta seus valores. Nada é enviado ao autor do widget."; style: small; color: muted; maxLines: 5 }
+          Row { fill: width; align: center; gap: 8
+            Column { weight: 1; gap: 2; Text { text: isEnglish ? "OpenCode sessions and usage" : "Sessões e uso do OpenCode"; style: label; color: foreground }; Text { text: isEnglish ? "Local API, local bridge snapshot, and up to 30 days of SQLite session/model/token/cost aggregates and tool metadata. No prompts or tool input." : "API local, snapshot local da ponte e até 30 dias de agregados de sessão/modelo/tokens/custo do SQLite e metadados de ferramentas. Sem prompts nem entrada de ferramentas."; style: small; color: muted; maxLines: 4 } }
+            Button { text: consentOpenCode ? (isEnglish ? "Allowed · turn off" : "Permitido · desligar") : (isEnglish ? "Allow" : "Autorizar"); color: consentOpenCode ? green : yellow; onTap: consentOpenCode = !consentOpenCode }
+          }
+          Row { fill: width; align: center; gap: 8
+            Column { weight: 1; gap: 2; Text { text: isEnglish ? "Device and Linux system telemetry" : "Telemetria do dispositivo e Linux"; style: label; color: foreground }; Text { text: isEnglish ? "Android device/system/battery/network metrics, Linux CPU/RAM/swap/storage/GPU and top process names/resource usage." : "Métricas Android do dispositivo/sistema/bateria/rede, CPU/RAM/swap/armazenamento/GPU Linux e nomes/uso de recursos dos principais processos."; style: small; color: muted; maxLines: 4 } }
+            Button { text: consentSystem ? (isEnglish ? "Allowed · turn off" : "Permitido · desligar") : (isEnglish ? "Allow" : "Autorizar"); color: consentSystem ? green : yellow; onTap: consentSystem = !consentSystem }
+          }
+          Row { fill: width; align: center; gap: 8
+            Column { weight: 1; gap: 2; Text { text: isEnglish ? "Public currency-rate lookup" : "Consulta pública de câmbio"; style: label; color: foreground }; Text { text: isEnglish ? "Optional fixed USD/BRL/EUR request to Frankfurter; the request reveals network metadata such as IP to that service, but includes no dashboard data." : "Consulta opcional e fixa USD/BRL/EUR à Frankfurter; a requisição revela metadados de rede como IP ao serviço, mas não inclui dados do dashboard."; style: small; color: muted; maxLines: 4 } }
+            Button { text: consentExchange ? (isEnglish ? "Allowed · turn off" : "Permitido · desligar") : (isEnglish ? "Allow" : "Autorizar"); color: consentExchange ? green : yellow; onTap: consentExchange = !consentExchange }
+          }
         }
       Column { fill: width; gap: 8; padding: 12; background: cardBg; frost: tileFrost; border: borderWidth; borderColor: edgeColor; radius: 14 * corners
           Text { text: isEnglish ? "Live refresh interval" : "Intervalo de atualização ao vivo"; style: label; color: foreground }
@@ -1008,16 +1046,22 @@ face "Central de Gerenciamento de IA" {
           Text { text: isEnglish ? "Link provider APIs" : "Vincular APIs dos provedores"; style: label; color: foreground }
           Text { text: isEnglish ? "Keys are kept in the launcher's encrypted secret state and sent only to the matching provider over HTTPS. Admin/analytics permissions may be required." : "As chaves ficam no armazenamento secreto criptografado do launcher e só são enviadas ao respectivo provedor por HTTPS. Pode ser necessária permissão Admin/Analytics."; style: small; color: muted; maxLines: 4 }
           Column { fill: width; gap: 4; padding: [7, 7]; background: alpha(surface, 0.45); radius: 9 * corners
-            Row { fill: width; align: center; Text { text: "OpenAI · Admin API"; style: small; color: foreground; weight: 1 }; Text { text: openaiKey == null ? (isEnglish ? "not linked" : "não vinculada") : openaiUsage != null && openaiUsage.code == 200 ? (isEnglish ? "connected" : "conectada") : "HTTP ${openaiUsage.code ?? '…'}"; style: small; color: openaiUsage != null && openaiUsage.code == 200 ? green : openaiKey == null ? muted : yellow }; if openaiKey != null { Text { text: isEnglish ? "remove" : "remover"; style: small; color: red; onTap: openaiKey = null } } }
-            if openaiKey == null { Input { placeholder: isEnglish ? "OpenAI Admin key (sk-admin-…)" : "Chave Admin OpenAI (sk-admin-…)"; password: true; onSubmit: openaiKey = trim(value) } }
+            Row { fill: width; align: center; Text { text: "OpenAI · Admin API"; style: small; color: foreground; weight: 1 }; Text { text: openaiKey == null ? (isEnglish ? "not linked" : "não vinculada") : !consentOpenAI ? (isEnglish ? "paused" : "pausada") : openaiUsage != null && openaiUsage.code == 200 ? (isEnglish ? "connected" : "conectada") : "HTTP ${openaiUsage.code ?? '…'}"; style: small; color: consentOpenAI && openaiUsage != null && openaiUsage.code == 200 ? green : openaiKey == null || !consentOpenAI ? muted : yellow }; if openaiKey != null { Text { text: isEnglish ? "remove" : "remover"; style: small; color: red; onTap: openaiKey = null } } }
+            Button { text: consentOpenAI ? (isEnglish ? "Usage sharing allowed · turn off" : "Compartilhamento permitido · desligar") : (isEnglish ? "Allow provider usage requests" : "Autorizar consultas de uso ao provedor"); color: consentOpenAI ? green : yellow; onTap: consentOpenAI = !consentOpenAI }
+            if openaiKey == null && consentOpenAI { Input { placeholder: isEnglish ? "OpenAI Admin key (sk-admin-…)" : "Chave Admin OpenAI (sk-admin-…)"; password: true; onSubmit: openaiKey = trim(value) } }
+            if openaiKey != null && !consentOpenAI { Text { text: isEnglish ? "Key retained encrypted; requests paused until reauthorized." : "Chave mantida criptografada; consultas pausadas até nova autorização."; style: small; color: muted } }
           }
           Column { fill: width; gap: 4; padding: [7, 7]; background: alpha(surface, 0.45); radius: 9 * corners
-            Row { fill: width; align: center; Text { text: "Anthropic · Analytics API"; style: small; color: foreground; weight: 1 }; Text { text: anthropicKey == null ? (isEnglish ? "not linked" : "não vinculada") : anthropicUsage != null && anthropicUsage.code == 200 ? (isEnglish ? "connected" : "conectada") : "HTTP ${anthropicUsage.code ?? '…'}"; style: small; color: anthropicUsage != null && anthropicUsage.code == 200 ? green : anthropicKey == null ? muted : yellow }; if anthropicKey != null { Text { text: isEnglish ? "remove" : "remover"; style: small; color: red; onTap: anthropicKey = null } } }
-            if anthropicKey == null { Input { placeholder: isEnglish ? "Anthropic key with analytics scope" : "Chave Anthropic com escopo analytics"; password: true; onSubmit: anthropicKey = trim(value) } }
+            Row { fill: width; align: center; Text { text: "Anthropic · Analytics API"; style: small; color: foreground; weight: 1 }; Text { text: anthropicKey == null ? (isEnglish ? "not linked" : "não vinculada") : !consentAnthropic ? (isEnglish ? "paused" : "pausada") : anthropicUsage != null && anthropicUsage.code == 200 ? (isEnglish ? "connected" : "conectada") : "HTTP ${anthropicUsage.code ?? '…'}"; style: small; color: consentAnthropic && anthropicUsage != null && anthropicUsage.code == 200 ? green : anthropicKey == null || !consentAnthropic ? muted : yellow }; if anthropicKey != null { Text { text: isEnglish ? "remove" : "remover"; style: small; color: red; onTap: anthropicKey = null } } }
+            Button { text: consentAnthropic ? (isEnglish ? "Usage sharing allowed · turn off" : "Compartilhamento permitido · desligar") : (isEnglish ? "Allow provider usage requests" : "Autorizar consultas de uso ao provedor"); color: consentAnthropic ? green : yellow; onTap: consentAnthropic = !consentAnthropic }
+            if anthropicKey == null && consentAnthropic { Input { placeholder: isEnglish ? "Anthropic key with analytics scope" : "Chave Anthropic com escopo analytics"; password: true; onSubmit: anthropicKey = trim(value) } }
+            if anthropicKey != null && !consentAnthropic { Text { text: isEnglish ? "Key retained encrypted; requests paused until reauthorized." : "Chave mantida criptografada; consultas pausadas até nova autorização."; style: small; color: muted } }
           }
           Column { fill: width; gap: 4; padding: [7, 7]; background: alpha(surface, 0.45); radius: 9 * corners
-            Row { fill: width; align: center; Text { text: "OpenRouter · Key API"; style: small; color: foreground; weight: 1 }; Text { text: openrouterKey == null ? (isEnglish ? "not linked" : "não vinculada") : openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? (isEnglish ? "connected" : "conectada") : "HTTP ${openrouterKeyInfo.code ?? '…'}"; style: small; color: openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? green : openrouterKey == null ? muted : yellow }; if openrouterKey != null { Text { text: isEnglish ? "remove" : "remover"; style: small; color: red; onTap: openrouterKey = null } } }
-            if openrouterKey == null { Input { placeholder: isEnglish ? "OpenRouter API key" : "Chave API OpenRouter"; password: true; onSubmit: openrouterKey = trim(value) } }
+            Row { fill: width; align: center; Text { text: "OpenRouter · Key API"; style: small; color: foreground; weight: 1 }; Text { text: openrouterKey == null ? (isEnglish ? "not linked" : "não vinculada") : !consentOpenRouter ? (isEnglish ? "paused" : "pausada") : openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? (isEnglish ? "connected" : "conectada") : "HTTP ${openrouterKeyInfo.code ?? '…'}"; style: small; color: consentOpenRouter && openrouterKeyInfo != null && openrouterKeyInfo.code == 200 ? green : openrouterKey == null || !consentOpenRouter ? muted : yellow }; if openrouterKey != null { Text { text: isEnglish ? "remove" : "remover"; style: small; color: red; onTap: openrouterKey = null } } }
+            Button { text: consentOpenRouter ? (isEnglish ? "Usage sharing allowed · turn off" : "Compartilhamento permitido · desligar") : (isEnglish ? "Allow provider usage requests" : "Autorizar consultas de uso ao provedor"); color: consentOpenRouter ? green : yellow; onTap: consentOpenRouter = !consentOpenRouter }
+            if openrouterKey == null && consentOpenRouter { Input { placeholder: isEnglish ? "OpenRouter API key" : "Chave API OpenRouter"; password: true; onSubmit: openrouterKey = trim(value) } }
+            if openrouterKey != null && !consentOpenRouter { Text { text: isEnglish ? "Key retained encrypted; requests paused until reauthorized." : "Chave mantida criptografada; consultas pausadas até nova autorização."; style: small; color: muted } }
           }
           Text { text: isEnglish ? "OpenAI and Anthropic provide organization usage/cost reports when authorized, but do not expose a universal remaining per-model quota. OpenRouter limits are key/account-wide and shared across models." : "OpenAI e Anthropic fornecem relatórios de uso/custo quando autorizados, mas não expõem uma quota restante universal por modelo. Limites OpenRouter são da chave/conta e compartilhados entre modelos."; style: small; color: muted; maxLines: 5 }
         }

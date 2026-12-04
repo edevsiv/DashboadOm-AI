@@ -4,11 +4,12 @@
 
 `ai-management-center.owl` is a single OWL face:
 
-- A direct Python source queries the local OpenCode API every 2 seconds for active sessions, parent context and tool interactions; tool events are ordered by tool timestamps.
-- The Network graph includes active sessions plus only the required coordinator ancestors. Completed sessions are filtered out; recent bridge snapshots are a fallback, while stale snapshots are ignored.
-- A local `cmd(...)` query reads OpenCode SQLite every 10 seconds for historical aggregates.
-- Linux CPU, process, RAM/swap, filesystem and thermal-zone probes, plus Android system/network/battery sources, refresh at 2-second intervals.
-- OWL state stores the selected tab/model/network focus and the currently expanded metric detail.
+- All sensitive sources start disabled; Settings permissions separately gate OpenCode, Linux telemetry, public exchange rates and each provider API.
+- With OpenCode consent, a Python source queries only active sessions and limited ancestor/tool context from the loopback API; tool events are ordered by timestamps.
+- The Network graph includes active sessions plus only required coordinator ancestors. Completed sessions are filtered; a capped, recent bridge snapshot is fallback.
+- With OpenCode consent, fixed read-only SQLite queries collect only the last 30 days of aggregates.
+- Linux CPU/process/memory/swap/filesystem/GPU commands run only with separate Linux telemetry consent. Android private-data sources and installed-agent catalog access are intentionally absent.
+- OWL state stores explicit local/provider permissions, selected tab/model/network focus and the currently expanded metric detail.
 - `Canvas` renders the coordinator → orchestration → active agent/model → tool workflow, execution trace, task tree and token charts using theme colors.
 - All interactive navigation stays inside the face; the launcher owns page placement.
 
@@ -18,11 +19,12 @@ The dashboard is observational. It does not send prompts, interrupt sessions or 
 
 `ai-management-center.owl` é uma única face OWL:
 
-- Uma fonte Python consulta a API local do OpenCode a cada 2 segundos para sessões ativas, contexto dos pais e interações de ferramentas; os eventos são ordenados pelos horários das ferramentas.
-- O gráfico Rede inclui sessões ativas e somente os ancestrais coordenadores necessários. Sessões encerradas são filtradas; snapshots recentes da ponte servem de fallback e snapshots antigos são ignorados.
-- Uma consulta local `cmd(...)` lê o SQLite do OpenCode a cada 10 segundos para os agregados históricos.
-- Leituras de CPU, processos, RAM/swap, sistema de arquivos e sensores térmicos do Linux, além das fontes Android de sistema/rede/bateria, atualizam a cada 2 segundos.
-- O estado OWL guarda aba/modelo selecionados, foco da rede e o detalhe de métrica aberto.
+- Todas as fontes sensíveis começam desligadas; Configurações controla separadamente OpenCode, telemetria Linux, cotações públicas e cada API de provedor.
+- Com consentimento OpenCode, Python consulta somente sessões ativas e contexto limitado de ancestrais/ferramentas na API loopback; eventos são ordenados pelos horários.
+- A Rede inclui sessões ativas e apenas ancestrais coordenadores necessários. Sessões encerradas são filtradas; snapshot recente e limitado da ponte é fallback.
+- Com consentimento OpenCode, consultas SQLite fixas e somente leitura coletam agregados dos últimos 30 dias.
+- Com consentimento separado, comandos Linux leem CPU/processos/memória/swap/sistema de arquivos/GPU. Fontes privadas Android e catálogo de agentes instalados foram removidos.
+- O estado OWL guarda permissões locais explícitas, permissões por provedor, aba/modelo selecionados, foco da rede e detalhe de métrica aberto.
 - `Canvas` desenha o fluxo coordenador → orquestração → agentes/modelos ativos → ferramentas, o rastro, a árvore de tarefas e gráficos de tokens com as cores do tema.
 - Toda a navegação interativa permanece na face; o launcher controla a posição da página.
 

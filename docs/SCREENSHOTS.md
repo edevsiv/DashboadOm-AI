@@ -1,6 +1,6 @@
 # Screenshots / Capturas
 
-All PNGs in `assets/` and `assets/screens/` are generated from `owl-check` previews using live Omalauncher data. They are representative snapshots; counts and activity change as the local system changes. `assets/demo.gif` cycles through the main tabs, all Network modes, model/spending inspection and every System detail.
+All PNGs in `assets/` and `assets/screens/` are generated from `owl-check` with every data permission off. They intentionally contain no local session, process, device, provider or account telemetry; source-backed values appear only after the user opts in within Settings. `assets/demo.gif` cycles through the main tabs, all Network modes, model/spending screens and System details in this no-consent state.
 
 ## Main tabs and Network sub-tabs
 
@@ -32,7 +32,7 @@ All PNGs in `assets/` and `assets/screens/` are generated from `owl-check` previ
 
 Settings and expanded token history are launcher-owned screen overlays. `owl-check` can render the face, but does not invoke the interactive `screen()` action, so those overlays are documented in the README and validation notes rather than represented as fabricated screenshots.
 
-Todos os PNGs em `assets/` e `assets/screens/` são gerados pelas prévias do `owl-check` com dados live do Omalauncher. São capturas representativas; contagens e atividades mudam conforme o sistema local muda. `assets/demo.gif` percorre as abas principais, todos os modos da Rede, inspeção de modelo/gastos e cada detalhe de Sistema.
+Todos os PNGs em `assets/` e `assets/screens/` são gerados pelo `owl-check` com todas as permissões de dados desligadas. Intencionalmente não contêm sessões, processos, dispositivo, provedor ou telemetria de conta locais; dados das fontes só aparecem após autorização do usuário em Configurações. `assets/demo.gif` percorre abas, modos de Rede, telas de modelo/gastos e detalhes do Sistema neste estado sem consentimento.
 
 ### Telas principais e subabas Rede
 

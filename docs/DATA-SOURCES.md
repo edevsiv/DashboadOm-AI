@@ -1,55 +1,43 @@
-# Data sources / Fontes de dados
+# Data sources and consent / Fontes de dados e consentimento
 
 ## English
 
-The dashboard deliberately separates observed data from unavailable data.
+All permissions default to **off**. The widget does not read private local sources until the user separately enables the corresponding control in Settings. Permissions are stored locally with the widget state. Turning a permission off stops future source reads/requests and removes that category from rendered values. The launcher may retain the last source result in process memory until it is replaced or the widget restarts; the UI masks it immediately after revocation. No dashboard data is sent to this project's author.
 
-| Source | Data used |
-|---|---|
-| `android.agents` | Installed Linux agents, names, icons and commands |
-| `android.system` | Android memory, storage, CPU and system theme |
-| `android.network` (2-second interval) | Device-wide received/transmitted byte counters and live throughput |
-| `android.battery` | Battery temperature and status, displayed in the battery card |
-| Linux `/sys/class/kgsl`, `/sys/class/devfreq` | GPU utilization for the overview effort average only when a readable driver counter is available; no clock-based estimate |
-| Linux `/proc` and `ps` | CPU ticks, RAM/swap process usage and top processes, sampled every 2 seconds |
-| Linux `df` | Root filesystem usage and free space, sampled every 2 seconds |
-| `android.device` | Device model |
-| OpenCode local API | Active sessions, session status, active-session tool interactions and models |
-| `~/.cache/ai-agent-center/state.json` | Bridge fallback for live status, sessions, activity and approvals |
-| `~/.local/share/opencode/opencode.db` | Persistent sessions, model/provider IDs, input/output/reasoning/cache tokens, timestamps and recorded cost |
-| Frankfurter public API | Daily USD reference rates for BRL and EUR; no API key |
-| OpenAI Organization Usage/Costs API | Optional last-30-day organization usage/cost grouped by model; requires an Admin API key and permissions |
-| Anthropic Organization Analytics API | Optional last-30-day organization usage/cost grouped by model; requires an analytics-scoped key |
-| OpenRouter `GET /api/v1/key` | Optional key usage, key limit and remaining amount; these are shared across models |
+| Settings permission | Source and data accessed after opt-in | Network destination |
+|---|---|---|
+| OpenCode sessions and usage | OpenCode service configuration/password; loopback API for up to 5 active sessions, up to 2 coordinator ancestors per active session, and up to 8 tool messages per active session; recent bridge snapshot (max 1 MiB); OpenCode SQLite read-only queries, last 30 days, max 100 session rows | No remote destination. API must use HTTP to an IP literal that is loopback; redirects and environment proxies are disabled |
+| Linux system telemetry | `/proc` CPU/memory/swap counters; top 8 process names and resource usage; root filesystem usage/category totals; readable GPU counters | None |
+| Currency rates | Fixed USD/BRL/EUR reference-rate request | `https://api.frankfurter.dev` (request exposes normal network metadata such as IP; no widget data or identifiers are included) |
+| OpenAI usage | Organization usage and cost grouped by model, last 30 days | `https://api.openai.com`; requires user-entered Admin key and separate provider consent |
+| Anthropic usage | Organization usage and cost grouped by model, last 30 days | `https://api.anthropic.com`; requires user-entered analytics key and separate provider consent |
+| OpenRouter usage | Key/account usage and limits shared across models | `https://openrouter.ai`; requires user-entered key and separate provider consent |
 
-Provider API keys are entered in Settings as password fields and stored in the launcher's encrypted secret store. They are sent only in HTTPS requests to their corresponding provider. OpenAI and Anthropic report organization usage and costs, but do not expose a universal remaining quota per model. OpenRouter exposes key/account-level limits shared across models, not per-model remaining quota. Missing permissions, unsupported plans or API errors are shown as unavailable.
+The installed-agent catalog and Android device, system, battery and network APIs are intentionally **not accessed** in this privacy-first build. Agent command strings are neither displayed nor executed by the widget. Opening an installed agent is not offered. A user tapping the widget's tabs does not grant consent; each source has an explicit Settings control.
 
-The `cost` value means exactly the value recorded by OpenCode. Tokens are never converted into money. Currency conversion applies only to recorded USD costs and uses the Frankfurter/ECB reference rate, not a bank/card rate. Codex subscription usage is separate: local Codex logs do not provide the USD amount displayed by the Codex app, and OpenAI API billing is not equivalent to Codex subscription usage.
+Provider keys are `secret` states protected by Omalauncher's encrypted secret storage and are sent only in HTTPS headers to their fixed provider host, only when both the key and provider permission are present. Turning provider permission off pauses requests but retains the encrypted key; use **remove** to delete it. OpenAI/Anthropic report organization usage/cost, not a universal remaining per-model quota. OpenRouter limits are account/key-wide.
+
+The local OpenCode API credential is read only after OpenCode permission is enabled. The configured URL is rejected unless its scheme is HTTP and its host parses as a loopback IP literal (hostname `localhost` is rejected); credentials in the URL, query, fragment, invalid ports, redirects and proxies are rejected/disabled. API response bodies are capped at 4 MiB. Session IDs are retained only in memory to associate active sessions, ancestors and tool events; they are not rendered as text. Tool input, command/path/description fields, prompts, and session titles are not copied to the dashboard data model. Error output includes exception type only.
+
+SQLite queries use fixed SQL and `-readonly`, omit titles and session IDs, and limit rows/aggregates to the last 30 days. The `cost` value is exactly what OpenCode recorded; tokens are never converted into money. Turning consent off hides cached data immediately, but the launcher may retain source values in process memory until restart; no source values are persisted by this widget.
 
 ## Português do Brasil
 
-O dashboard separa deliberadamente dados observados de dados indisponíveis.
+Todas as permissões começam **desligadas**. O widget não lê fontes locais privadas até o usuário ativar separadamente o controle correspondente em Configurações. As permissões ficam no estado local do widget. Desativar uma permissão interrompe novas leituras/consultas e remove essa categoria dos valores renderizados. O launcher pode manter o último resultado da fonte na memória do processo até ser substituído ou o widget reiniciar; a interface o oculta imediatamente após a revogação. Nenhum dado do dashboard é enviado ao autor deste projeto.
 
-| Fonte | Dados usados |
-|---|---|
-| `android.agents` | Agentes Linux instalados, nomes, ícones e comandos |
-| `android.system` | Memória, armazenamento, CPU e tema do Android |
-| `android.network` (intervalo de 2 s) | Contadores de bytes recebidos/enviados no dispositivo e tráfego ao vivo |
-| `android.battery` | Temperatura e estado da bateria, exibidos no card Bateria |
-| Linux `/sys/class/kgsl`, `/sys/class/devfreq` | Uso de GPU somente na média da Visão e se houver contador legível do driver; sem estimativa baseada em clock |
-| `/proc` e `ps` do Linux | Contadores de CPU, uso de RAM/swap por processo e maiores consumidores, a cada 2 s |
-| `df` do Linux | Uso e espaço livre do sistema de arquivos raiz, a cada 2 s |
-| `android.device` | Modelo do dispositivo |
-| API local do OpenCode | Sessões ativas, status, interações de ferramentas das sessões ativas e modelos |
-| `~/.cache/ai-agent-center/state.json` | Fallback da ponte para status, sessões, atividades e aprovações |
-| `~/.local/share/opencode/opencode.db` | Sessões persistidas, IDs de modelo/provedor, tokens de entrada/saída/raciocínio/cache, datas e custo registrado |
-| API pública Frankfurter | Cotações diárias de referência USD para BRL e EUR; sem chave de API |
-| API OpenAI Organization Usage/Costs | Uso/custo opcional da organização nos últimos 30 dias, agrupado por modelo; exige chave Admin e permissões |
-| API Anthropic Organization Analytics | Uso/custo opcional da organização nos últimos 30 dias, agrupado por modelo; exige chave com escopo analytics |
-| OpenRouter `GET /api/v1/key` | Uso, limite e restante opcionais da chave; valores compartilhados entre modelos |
+| Permissão em Configurações | Fonte e dados acessados após autorização | Destino de rede |
+|---|---|---|
+| Sessões e uso do OpenCode | Configuração/senha do serviço OpenCode; API loopback para até 5 sessões ativas, até 2 ancestrais coordenadores por sessão ativa e até 8 mensagens de ferramenta por sessão ativa; snapshot recente da ponte (máx. 1 MiB); consultas SQLite somente leitura, últimos 30 dias e até 100 linhas de sessão | Nenhum destino remoto. A API precisa usar HTTP com IP literal loopback; redirects e proxies do ambiente são desativados |
+| Telemetria Linux | Contadores de CPU/memória/swap em `/proc`; nomes e uso de recursos dos 8 principais processos; uso/categorias do sistema de arquivos raiz; contadores legíveis de GPU | Nenhum |
+| Cotações | Consulta fixa de referência USD/BRL/EUR | `https://api.frankfurter.dev` (a requisição expõe metadados normais de rede, como IP; não inclui dados nem identificadores do widget) |
+| Uso OpenAI | Uso/custo da organização agrupado por modelo, últimos 30 dias | `https://api.openai.com`; exige chave Admin informada pelo usuário e consentimento separado |
+| Uso Anthropic | Uso/custo da organização agrupado por modelo, últimos 30 dias | `https://api.anthropic.com`; exige chave analytics informada pelo usuário e consentimento separado |
+| Uso OpenRouter | Uso e limites da chave/conta compartilhados entre modelos | `https://openrouter.ai`; exige chave informada pelo usuário e consentimento separado |
 
-As chaves são informadas em campos de senha nas Configurações e armazenadas no cofre secreto criptografado do launcher. São enviadas apenas por HTTPS ao respectivo provedor. OpenAI e Anthropic informam uso/custo da organização, mas não uma quota restante universal por modelo. OpenRouter informa limites da chave/conta compartilhados entre modelos, não quota restante individual. Falta de permissão, plano incompatível ou erro de API aparece como indisponível.
+O catálogo de agentes instalados e as APIs Android de dispositivo, sistema, bateria e rede **não são acessados** nesta versão que prioriza privacidade. Strings de comando dos agentes não são exibidas nem executadas. Não há ação para abrir agentes instalados. Tocar nas abas não concede consentimento; cada fonte tem controle explícito em Configurações.
 
-O campo `cost` significa exatamente o valor registrado pelo OpenCode. Tokens nunca são convertidos em dinheiro. A conversão aplica-se somente a custos USD registrados e usa a taxa de referência Frankfurter/BCE, não a taxa de banco/cartão. O uso da assinatura Codex é separado: logs locais do Codex não fornecem o valor em USD exibido pelo aplicativo, e a cobrança da API OpenAI não equivale ao uso da assinatura Codex.
+Chaves de provedores são estados `secret`, protegidos pelo armazenamento secreto criptografado do Omalauncher, e só são enviadas em cabeçalhos HTTPS ao host fixo do respectivo provedor quando chave e permissão estão presentes. Desligar a permissão pausa as consultas, mas mantém a chave criptografada; use **remover** para apagá-la. OpenAI/Anthropic informam uso/custo da organização, não uma quota restante universal por modelo. Limites OpenRouter são da conta/chave.
 
-O gráfico de esforço da Visão calcula a média aritmética das métricas disponíveis (CPU, RAM e GPU). GPU pode ficar indisponível em Android/proot quando o host não expõe contador; nenhum valor é estimado.
+A credencial da API local OpenCode só é lida após autorizar OpenCode. A URL configurada é recusada exceto se o esquema for HTTP e o host puder ser analisado como IP literal loopback (`localhost` é rejeitado); credenciais na URL, query, fragmento, portas inválidas, redirects e proxies são rejeitados/desativados. Corpos de resposta têm limite de 4 MiB. IDs de sessão são mantidos somente em memória para associar sessões ativas, ancestrais e eventos de ferramenta; não são renderizados como texto. Entrada de ferramenta, campos de comando/caminho/descrição, prompts e títulos de sessão não são copiados ao modelo de dados do dashboard. Saídas de erro incluem somente o tipo da exceção.
+
+As consultas SQLite usam SQL fixo e `-readonly`, omitem títulos e IDs de sessão e limitam linhas/agregados aos últimos 30 dias. `cost` representa exatamente o valor registrado pelo OpenCode; tokens nunca são convertidos em dinheiro. Desativar o consentimento oculta os dados em cache imediatamente, mas o launcher pode manter valores das fontes na memória do processo até reiniciar; este widget não persiste valores das fontes.
