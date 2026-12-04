@@ -84,9 +84,9 @@ As capturas e o GIF anteriores continham contagens, modelos, atividade de ferram
 
 **Correção:** todas as imagens e o GIF na árvore atual foram regenerados com todas as permissões desligadas. Não incluem dados de sessão, dispositivo, processos, provedor ou conta.
 
-**Limite de remediação:** commits anteriores já publicados no GitHub ainda podem conter as imagens antigas no histórico. Não reescrevi nem forcei a branch pública, pois isso altera histórico compartilhado. A remoção dos blobs antigos do histórico remoto exigiria autorização explícita para reescrita/force-push e não elimina cópias já clonadas ou caches externos.
+**Situação antes desta atualização:** os blobs antigos continuavam nos commits públicos; a mitigação inicial apenas trocou os arquivos da árvore atual.
 
-**Remediação executada nesta atualização:** os blobs de `assets/` foram removidos de todos os commits alcançáveis de `main`; as capturas atuais, geradas sem consentimento em variantes isoladas, foram adicionadas novamente no topo. `main` será atualizada com force-push autorizado pelo pedido. Cópias já clonadas, forks, Pull Requests antigos e caches do GitHub continuam fora do controle desta branch.
+**Remediação executada nesta atualização:** os blobs de `assets/` foram removidos de todos os commits alcançáveis de `main`; as capturas atuais, geradas sem consentimento em variantes isoladas, foram adicionadas novamente no topo. A atualização reescrita de `main` será publicada com force-push autorizado pelo pedido. Cópias já clonadas, forks, Pull Requests antigos e caches do GitHub continuam fora do controle desta branch.
 
 ### A-10 — Ausência de controle rápido para pausar o dashboard
 
