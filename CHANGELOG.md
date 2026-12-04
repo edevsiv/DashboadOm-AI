@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.0
+
+- Immediately replace local command-source results with empty/redacted values after permissions are revoked or the master switch is turned off.
+- Update copy to distinguish unavailable telemetry from collected data; clarify that the Android device and installed-agent sources are not accessed.
+- Regenerate all screenshots and demo frames from isolated OWL variants with every permission off, and include the paused dashboard view.
+- Prepare a store listing description and preview; scrub old screenshot blobs from reachable Git history.
+
 ## 2.3.0
 
 - Add a persistent home-screen on/off control for the whole dashboard.

@@ -7,6 +7,7 @@ All PNGs in `assets/` and `assets/screens/` are generated from `owl-check` with 
 | View | Image |
 |---|---|
 | Overview | `assets/01-overview.png` |
+| Dashboard paused / re-enable control | `assets/screens/dashboard-off.png` |
 | Agents | `assets/02-agents.png` |
 | Models | `assets/03-models.png` |
 | Network · Agent flow | `assets/04-network.png` |

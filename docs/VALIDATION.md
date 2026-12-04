@@ -1,6 +1,6 @@
 # Validation / Validação
 
-The committed screenshots use the default privacy state (all data permissions off):
+The committed screenshots were regenerated from isolated OWL variants with every data permission off; no user consent or runtime state was changed:
 
 ```bash
 owl-check ai-management-center.owl
@@ -18,6 +18,7 @@ Face states rendered with `owl-check`:
 - Settings controls are documented and source-guarded, but the overlay was not rendered in `owl-check`
 - Token-history selector/ranges are source-reviewed; `owl-check` does not open the screen overlay
 - System detail expansions: memory, CPU/per-core and top processes, swap, storage, network, battery and process list
+- Dashboard paused state with the re-enable button
 
 The face compiles with `owl-check` while all permissions are off; this also checks that local data commands remain inactive in the default state. Source conditions and consent/revocation masking were reviewed statically. No consent was enabled for this audit's preview captures.
 
@@ -25,7 +26,7 @@ The master switch was toggled off and on with `owl-send`; `owl-check` compiled i
 
 Settings and token-history overlays use OWL `screen {}` and `screen()`. Their controls are itemized above, but are not generated as images: `owl-check` does not invoke the interactive overlay action. Provider/network integrations and opted-in local data reads were not dynamically exercised to avoid accessing or transmitting private user data.
 
-As capturas publicadas usam o estado padrão de privacidade (todas as permissões desligadas):
+As capturas do commit foram regeneradas de variantes OWL isoladas com todas as permissões desligadas; nenhum consentimento nem estado ativo do usuário foi alterado:
 
 Estados da face renderizados com `owl-check`:
 
@@ -39,6 +40,7 @@ Estados da face renderizados com `owl-check`:
 - Controles de Configurações documentados e protegidos por condições de fonte, mas a sobreposição não foi renderizada pelo `owl-check`
 - Seletor/períodos do histórico revisados no código; `owl-check` não abre a sobreposição
 - Detalhes de Sistema: memória, CPU/núcleos e processos, swap, armazenamento, rede, bateria e lista de processos
+- Estado do dashboard desligado com botão para ligar novamente
 
 A face compila com `owl-check` com todas as permissões desligadas; isso também verifica que comandos de dados locais permanecem inativos no estado padrão. Condições das fontes e mascaramento após revogação foram revisados estaticamente. Nenhuma permissão foi ativada para gerar as capturas desta auditoria.
 

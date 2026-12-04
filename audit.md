@@ -2,13 +2,13 @@
 
 **Data:** 4 de dezembro de 2026
 **Escopo:** `ai-management-center.owl`, configuração de fontes, chamadas de rede, estado/segredos, consultas locais, telas e assets publicados no repositório.
-**Método:** revisão estática de todas as fontes/handlers e documentação; compilação/prévia com `owl-check` no estado padrão sem consentimento; inspeção dos assets atualizados. Não foram ativadas permissões nem chamadas de API durante a validação final.
+**Método:** revisão estática de todas as fontes/handlers e documentação; `owl-check` ligado/desligado; geração de imagens por variantes OWL isoladas com consentimentos falsos; inspeção de assets e histórico. Nenhuma permissão real nem chamada de API foi ativada durante a geração.
 
 ## Resultado
 
 As leituras locais e chamadas externas que contêm dados privados agora começam desativadas. O usuário autoriza cada categoria em Configurações; cada provedor externo também exige consentimento separado e sua própria chave. O botão liga/desliga da tela inicial pausa todas as fontes e preserva as autorizações individuais. O build padrão não consulta o banco OpenCode, o serviço local, processos, métricas Linux, APIs Android, agentes instalados, provedores ou câmbio.
 
-**Estado da árvore auditada:** correções implementadas; `owl-check` compila com todas as permissões desligadas. Não é uma certificação da segurança do Omalauncher, Android, OpenCode, provedores ou dispositivo. Veja limitações residuais ao final.
+**Estado da árvore auditada:** controles locais atualizados, capturas sem telemetria e blobs antigos de captura removidos dos commits alcançáveis de `main`. `owl-check` compila ligado/desligado. A limpeza não alcança forks/clones/caches externos. Não é certificação do runtime Omalauncher, Android, OpenCode, provedores ou dispositivo.
 
 ## Achados iniciais e correções
 
@@ -86,6 +86,8 @@ As capturas e o GIF anteriores continham contagens, modelos, atividade de ferram
 
 **Limite de remediação:** commits anteriores já publicados no GitHub ainda podem conter as imagens antigas no histórico. Não reescrevi nem forcei a branch pública, pois isso altera histórico compartilhado. A remoção dos blobs antigos do histórico remoto exigiria autorização explícita para reescrita/force-push e não elimina cópias já clonadas ou caches externos.
 
+**Remediação executada nesta atualização:** os blobs de `assets/` foram removidos de todos os commits alcançáveis de `main`; as capturas atuais, geradas sem consentimento em variantes isoladas, foram adicionadas novamente no topo. `main` será atualizada com force-push autorizado pelo pedido. Cópias já clonadas, forks, Pull Requests antigos e caches do GitHub continuam fora do controle desta branch.
+
 ### A-10 — Ausência de controle rápido para pausar o dashboard
 
 **Severidade inicial: Baixa (controle do usuário) — Corrigido**
@@ -93,6 +95,16 @@ As capturas e o GIF anteriores continham contagens, modelos, atividade de ferram
 Não havia um botão na face para suspender rapidamente toda a atualização e coleta, mantendo as autorizações específicas intactas.
 
 **Correção:** adicionado controle persistente `dashboardEnabled` na tela inicial. Desligar oculta o conteúdo e condiciona todas as fontes locais/remotas a `false`; o cartão desligado mantém um botão de ligar. As permissões individuais são preservadas e voltam a valer apenas quando o dashboard é ligado.
+
+### A-11 — Valores de comandos locais ficavam retidos após revogação
+
+**Severidade inicial: Baixa (retenção em memória) — Mitigado**
+
+Comandos dinâmicos desligados retornavam `null`, podendo manter o último resultado local no runtime.
+
+**Correção:** ao desligar dashboard ou consentimento, comandos de OpenCode/telemetria agora executam um comando constante que retorna JSON vazio ou saída vazia. A mudança de estado reavalia a fonte e substitui seu último resultado. Valores e séries são mascarados no render.
+
+**Limite do runtime:** as fontes HTTP remotas usam `http(null)`, que, pela especificação OWL, mantém a última resposta em memória. O widget mascara esses valores e interrompe novas requisições, mas não pode zerar fisicamente o cache HTTP sem uma mudança no runtime Omalauncher. Esse resto fica restrito às respostas de câmbio/provedores que o usuário optou por consultar e permanece até nova resposta autorizada ou reinício do widget/launcher.
 
 ## Reauditoria após as correções
 
@@ -102,17 +114,18 @@ Foi feita nova leitura de todas as declarações `source`, estados `secret`/`per
 - OpenCode, Linux, câmbio e cada provedor dependem de controles de consentimento explícitos, com estado inicial falso.
 - O controle mestre da tela inicial pausa também fontes já autorizadas e preserva as escolhas individuais para retomada explícita.
 - O estado padrão não executa comandos privados nem faz solicitações HTTP de provedor/câmbio.
-- Revogar consentimento oculta os valores e históricos derivados; tabelas de uso de provedores também são mascaradas quando desautorizadas.
+- Revogar consentimento substitui imediatamente resultados de comandos locais por saídas vazias; valores HTTP em cache são mascarados, mas não podem ser apagados pelo OWL atual (A-11).
 - SQL é fixo, somente leitura e limitado a 30 dias; a API não busca sessões concluídas.
 - A URL autenticada local exige IP loopback literal; redirects/proxies são bloqueados e respostas limitadas.
 - Não há interpolação de valores externos em comandos shell; os comandos são constantes. Comandos configurados de agente não são mostrados nem executados.
-- Ativos do commit atual foram revisados; capturas/GIF atuais usam todas as permissões desligadas.
+- Capturas/GIF atuais foram gerados em variantes isoladas com todas as permissões desligadas; não usam dados do dispositivo/conta.
+- Blobs antigos de screenshot deixam de ser alcançáveis por `main` após a reescrita de histórico; forks/clones/caches externos permanecem fora do alcance.
 
 ## Verificações executadas
 
 - `owl-check ai-management-center.owl`: compilação e prévia concluídas com todas as permissões desligadas.
 - `owl-check` concluiu nos estados ligado e desligado; `owl-send` alternou o controle mestre sem alterar o arquivo do widget.
-- Capturas dos seis separadores, modos da Rede e detalhes do Sistema geradas mantendo permissões desligadas.
+- Capturas dos seis separadores, modos da Rede, detalhes do Sistema e estado desligado geradas em cópias temporárias com permissões falsas; estado/capturas de usuário ativo não foram lidos.
 - `git diff --check` executado durante a revisão.
 - Inspeção estática de fontes Android, consultas SQLite, comandos, hosts, controles de consentimento e caminhos de renderização após revogação.
 
@@ -120,8 +133,8 @@ Não habilitei as permissões para testar fontes reais, não inseri chaves e nã
 
 ## Riscos residuais e limitações
 
-1. **Memória do processo:** pela semântica do OWL, uma fonte pausada com URL/comando nulo pode reter seu último resultado em memória. A interface aplica máscara após revogação e não persiste esses valores, mas a limpeza física só é garantida quando o valor é substituído ou o widget/launcher reinicia.
-2. **Histórico Git público:** imagens antigas permanecem acessíveis em commits anteriores, conforme A-09. É necessária autorização antes de reescrever `main` e fazer force-push.
+1. **Cache HTTP:** resposta opt-in de câmbio/provedor permanece em memória depois que a URL vira `null`, conforme o runtime OWL; widget mascara e pausa, mas não limpa o objeto sem suporte do launcher. Esse é o único cache de fonte privada que não conseguimos invalidar localmente.
+2. **Forks/clones:** reescrita limpa os blobs de `assets/` dos commits alcançáveis em `main`, não cópias já clonadas, forks, Pull Requests anteriores ou caches não alcançáveis do GitHub.
 3. **HTTP loopback:** a API local usa HTTP sem criptografia. Restringir a IP loopback impede encaminhamento remoto por URL, mas não protege contra processo local comprometido/interceptador nem substituição maliciosa do arquivo de serviço.
 4. **Cofre de segredos/runtime:** proteção em repouso das chaves depende da implementação e do dispositivo Omalauncher; o widget não controla essa camada.
 5. **Fonte/uso real:** quando opt-in, métricas de processo, sessões, custos e dados de provedor são exibidos localmente na tela. Pessoas com acesso ao dispositivo podem observá-los.
@@ -129,4 +142,4 @@ Não habilitei as permissões para testar fontes reais, não inseri chaves e nã
 
 ## Conclusão
 
-O conteúdo atual está em modo de privacidade por padrão: nenhum dado local ou externo é consultado sem autorização correspondente. As falhas identificadas no código atual foram corrigidas ou, para as fontes Android impossíveis de condicionar, removidas. Não há afirmação de risco zero; os seis riscos residuais acima, principalmente histórico público de screenshots e retenção temporária em memória após revogação, permanecem explícitos.
+O conteúdo atual está em modo de privacidade por padrão: nenhum dado local ou externo é consultado sem autorização correspondente. As capturas antigas foram retiradas do histórico alcançável da branch principal e resultados de comandos locais são invalidados na revogação. Não há afirmação de risco zero: cache HTTP conforme A-11, cópias externas e riscos do runtime/dispositivo permanecem explícitos.

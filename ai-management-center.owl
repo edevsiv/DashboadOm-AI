@@ -3,8 +3,8 @@ face "Central de Gerenciamento de IA" {
 
   meta {
     owl: 27
-    description: "Dashboard IA com fontes locais e externas desativadas até autorização individual nas configurações"
-    version: "2.3.0"
+    description: "Privacy-first OpenCode dashboard with opt-in session, usage, and system telemetry"
+    version: "2.4.0"
     license: "MIT"
     category: "productivity"
   }
@@ -27,14 +27,14 @@ face "Central de Gerenciamento de IA" {
   source openaiCosts = http(dashboardEnabled && consentOpenAI && openaiKey != null ? "https://api.openai.com/v1/organization/costs?start_time=${int(floor(now) - 2592000)}&bucket_width=1d&group_by%5B%5D=line_item&limit=31" : null, {Authorization: "Bearer ${openaiKey}"}) every 1h json status timeout 20s
   source anthropicUsage = http(dashboardEnabled && consentAnthropic && anthropicKey != null ? "https://api.anthropic.com/v1/organizations/analytics/usage?starting_at=${enc(words(utcRange ?? "")[0])}&ending_at=${enc(words(utcRange ?? "")[1])}&group_by%5B%5D=model&limit=1000" : null, {"x-api-key": "${anthropicKey}", "anthropic-version": "2026-10-21", "anthropic-beta": "analytics-usage-cost-2026-08-24"}) every 1h json status timeout 20s
   source anthropicCosts = http(dashboardEnabled && consentAnthropic && anthropicKey != null ? "https://api.anthropic.com/v1/organizations/analytics/cost?starting_at=${enc(words(utcRange ?? "")[0])}&ending_at=${enc(words(utcRange ?? "")[1])}&group_by%5B%5D=model&limit=1000" : null, {"x-api-key": "${anthropicKey}", "anthropic-version": "2026-10-21", "anthropic-beta": "analytics-usage-cost-2026-08-24"}) every 1h json status timeout 20s
-  source cpuTicks = cmd(dashboardEnabled && consentSystem ? "awk '/^cpu /{b=$2+$3+$4+$6+$7+$8; print b, b+$5; exit}' /proc/stat" : null) every 2s optional
-  source coreTicks = cmd(dashboardEnabled && consentSystem ? "awk '/^cpu[0-9]+ /{id=$1; sub(/^cpu/,\"\",id); b=$2+$3+$4+$6+$7+$8; t=b+$5; printf \"%s %s %s\\n\",id,b,t}' /proc/stat" : null) every 2s optional
-  source processes = cmd(dashboardEnabled && consentSystem ? "ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-pcpu | awk '$5 != \"ps\" && $5 != \"head\" && $5 != \"timeout\" && $5 != \"awk\"' | head -8" : null) every 2s optional
-  source memoryProcesses = cmd(dashboardEnabled && consentSystem ? "ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-rss | awk '$5 != \"ps\" && $5 != \"head\" && $5 != \"timeout\" && $5 != \"awk\"' | head -8" : null) every 2s optional
-  source diskInfo = cmd(dashboardEnabled && consentSystem ? "df -B1 --output=used,avail,pcent / | tail -1" : null) every 2s optional
-  source diskBreakdown = cmd(dashboardEnabled && consentSystem ? "used=$(df -B1 --output=used / | tail -1); du -x -B1 --max-depth=1 /usr /var /root 2>/dev/null | awk -v used=\"$used\" '{s[$2]=$1} END {apps=s[\"/usr\"]+0; cache=(s[\"/var/cache\"]+s[\"/root/.cache\"]); linuxData=s[\"/var\"]-s[\"/var/cache\"]+0; userData=s[\"/root\"]-s[\"/root/.cache\"]+0; other=used-apps-cache-linuxData-userData; if (other<0) other=0; printf \"apps|%.0f\\ncache|%.0f\\nlinux|%.0f\\nuser|%.0f\\nother|%.0f\\n\",apps,cache,linuxData,userData,other}'" : null) every 1h timeout 30s optional
-  source swapInfo = cmd(dashboardEnabled && consentSystem ? "awk '/^SwapTotal:/{t=$2} /^SwapFree:/{f=$2} END{print 0,0,t*1024,(t-f)*1024}' /proc/meminfo" : null) every 2s optional
-  source gpuInfo = cmd(dashboardEnabled && consentSystem ? "for f in /sys/class/kgsl/kgsl-3d0/gpubusy /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage /sys/class/devfreq/*gpu*/load; do [ -r \"$f\" ] || continue; v=$(cat \"$f\" 2>/dev/null); case \"$f\" in */gpubusy) printf 'ticks %s\\n' \"$v\";; *) printf 'percent %s\\n' \"$v\";; esac; exit; done" : null) every 2s optional
+  source cpuTicks = cmd(dashboardEnabled && consentSystem ? "awk '/^cpu /{b=$2+$3+$4+$6+$7+$8; print b, b+$5; exit}' /proc/stat" : "printf ''") every 2s optional
+  source coreTicks = cmd(dashboardEnabled && consentSystem ? "awk '/^cpu[0-9]+ /{id=$1; sub(/^cpu/,\"\",id); b=$2+$3+$4+$6+$7+$8; t=b+$5; printf \"%s %s %s\\n\",id,b,t}' /proc/stat" : "printf ''") every 2s optional
+  source processes = cmd(dashboardEnabled && consentSystem ? "ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-pcpu | awk '$5 != \"ps\" && $5 != \"head\" && $5 != \"timeout\" && $5 != \"awk\"' | head -8" : "printf ''") every 2s optional
+  source memoryProcesses = cmd(dashboardEnabled && consentSystem ? "ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-rss | awk '$5 != \"ps\" && $5 != \"head\" && $5 != \"timeout\" && $5 != \"awk\"' | head -8" : "printf ''") every 2s optional
+  source diskInfo = cmd(dashboardEnabled && consentSystem ? "df -B1 --output=used,avail,pcent / | tail -1" : "printf ''") every 2s optional
+  source diskBreakdown = cmd(dashboardEnabled && consentSystem ? "used=$(df -B1 --output=used / | tail -1); du -x -B1 --max-depth=1 /usr /var /root 2>/dev/null | awk -v used=\"$used\" '{s[$2]=$1} END {apps=s[\"/usr\"]+0; cache=(s[\"/var/cache\"]+s[\"/root/.cache\"]); linuxData=s[\"/var\"]-s[\"/var/cache\"]+0; userData=s[\"/root\"]-s[\"/root/.cache\"]+0; other=used-apps-cache-linuxData-userData; if (other<0) other=0; printf \"apps|%.0f\\ncache|%.0f\\nlinux|%.0f\\nuser|%.0f\\nother|%.0f\\n\",apps,cache,linuxData,userData,other}'" : "printf ''") every 1h timeout 30s optional
+  source swapInfo = cmd(dashboardEnabled && consentSystem ? "awk '/^SwapTotal:/{t=$2} /^SwapFree:/{f=$2} END{print 0,0,t*1024,(t-f)*1024}' /proc/meminfo" : "printf ''") every 2s optional
+  source gpuInfo = cmd(dashboardEnabled && consentSystem ? "for f in /sys/class/kgsl/kgsl-3d0/gpubusy /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage /sys/class/devfreq/*gpu*/load; do [ -r \"$f\" ] || continue; v=$(cat \"$f\" 2>/dev/null); case \"$f\" in */gpubusy) printf 'ticks %s\\n' \"$v\";; *) printf 'percent %s\\n' \"$v\";; esac; exit; done" : "printf ''") every 2s optional
   state refreshSeconds = 10 persist
   state energySaver = true persist
   state hibernating = false
@@ -191,12 +191,12 @@ face "Central de Gerenciamento de IA" {
         print(json.dumps({'ok': False, 'source': 'opencode-api', 'error': type(error).__name__}))
     PY
   """
-  source live2 = cmd(dashboardEnabled && consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 2 ? liveQuery : null) every 2s json timeout 10s optional
-  source live5 = cmd(dashboardEnabled && consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 5 ? liveQuery : null) every 5s json timeout 10s optional
-  source live10 = cmd(dashboardEnabled && consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 10 ? liveQuery : null) every 10s json timeout 10s optional
-  source live30 = cmd(dashboardEnabled && consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 30 ? liveQuery : null) every 30s json timeout 10s optional
-  source live60 = cmd(dashboardEnabled && consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 60 ? liveQuery : null) every 60s json timeout 10s optional
-  source sleepLive = cmd(dashboardEnabled && consentOpenCode && energySaver && hibernating ? liveQuery : null) every 30s json timeout 10s optional
+  source live2 = cmd(dashboardEnabled && consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 2 ? liveQuery : "printf '{}'") every 2s json timeout 10s optional
+  source live5 = cmd(dashboardEnabled && consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 5 ? liveQuery : "printf '{}'") every 5s json timeout 10s optional
+  source live10 = cmd(dashboardEnabled && consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 10 ? liveQuery : "printf '{}'") every 10s json timeout 10s optional
+  source live30 = cmd(dashboardEnabled && consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 30 ? liveQuery : "printf '{}'") every 30s json timeout 10s optional
+  source live60 = cmd(dashboardEnabled && consentOpenCode && (!energySaver || !hibernating) && refreshSeconds == 60 ? liveQuery : "printf '{}'") every 60s json timeout 10s optional
+  source sleepLive = cmd(dashboardEnabled && consentOpenCode && energySaver && hibernating ? liveQuery : "printf '{}'") every 30s json timeout 10s optional
   let scheduledLive = refreshSeconds == 2 ? live2 : refreshSeconds == 5 ? live5 : refreshSeconds == 10 ? live10 : refreshSeconds == 30 ? live30 : live60
   let directLive = energySaver && hibernating ? sleepLive : scheduledLive
   on directLive {
@@ -484,7 +484,7 @@ face "Central de Gerenciamento de IA" {
       radius: 14 * corners
 
       if tab == 0 {
-        Header { label: isEnglish ? "OVERVIEW" : "VISÃO GERAL"; note: isEnglish ? "local telemetry" : "telemetria local real" }
+        Header { label: isEnglish ? "OVERVIEW" : "VISÃO GERAL"; note: isEnglish ? "consent-based data" : "dados sob consentimento" }
         Row {
           fill: width
           gap: 6
@@ -534,11 +534,11 @@ face "Central de Gerenciamento de IA" {
         if overviewFocus != "resumo" {
           Column { fill: width; gap: 5; padding: [9, 9]; background: alpha(accent, 0.12); radius: 14 * corners
             Text { text: "${isEnglish ? 'DETAIL' : 'DETALHE'} · ${overviewFocus}"; style: label; color: accent }
-            Text { text: overviewFocus == "sessões" || overviewFocus == "sessions" ? (isEnglish ? "${len(dbSessions)} stored sessions; ${len(bridgeSessions)} live sessions." : "${len(dbSessions)} sessões armazenadas; ${len(bridgeSessions)} sessões ao vivo.") : overviewFocus == "ativas" || overviewFocus == "active" ? (isEnglish ? "${len(active)} agents or sessions running now." : "${len(active)} agentes ou sessões em execução.") : overviewFocus == "agentes" || overviewFocus == "agents" ? (isEnglish ? "${len(installed)} agents installed on Linux; open the Agents tab to launch one." : "${len(installed)} agentes instalados no Linux; use a aba Agentes para abrir um.") : overviewFocus == "modelos" || overviewFocus == "models" ? (isEnglish ? "${len(models)} models found in session history." : "${len(models)} modelos no histórico de sessões.") : overviewFocus == "tokens" ? (isEnglish ? "${fmtNum(totalTokens)} recorded tokens; see Spending for details." : "${fmtNum(totalTokens)} tokens registrados; veja Gastos para detalhes.") : (isEnglish ? "${len(activity)} events reported by the local bridge." : "${len(activity)} eventos informados pela ponte local."); style: small; color: foreground; maxLines: 3 }
+            Text { text: overviewFocus == "sessões" || overviewFocus == "sessions" ? (isEnglish ? "${len(dbSessions)} stored sessions; ${len(bridgeSessions)} live sessions." : "${len(dbSessions)} sessões armazenadas; ${len(bridgeSessions)} sessões ao vivo.") : overviewFocus == "ativas" || overviewFocus == "active" ? (isEnglish ? "${len(active)} agents or sessions running now." : "${len(active)} agentes ou sessões em execução.") : overviewFocus == "agentes" || overviewFocus == "agents" ? (isEnglish ? "The installed-agent catalog is not accessed in this privacy-first build." : "Esta versão prioriza privacidade e não acessa o catálogo de agentes instalados.") : overviewFocus == "modelos" || overviewFocus == "models" ? (isEnglish ? "${len(models)} models found in session history." : "${len(models)} modelos no histórico de sessões.") : overviewFocus == "tokens" ? (isEnglish ? "${fmtNum(totalTokens)} recorded tokens; see Spending for details." : "${fmtNum(totalTokens)} tokens registrados; veja Gastos para detalhes.") : (isEnglish ? "${len(activity)} events reported by the local bridge." : "${len(activity)} eventos informados pela ponte local."); style: small; color: foreground; maxLines: 3 }
           }
         }
       } else if tab == 1 {
-        Header { label: isEnglish ? "AGENTS" : "AGENTES"; note: isEnglish ? "${len(installed)} installed on Linux" : "${len(installed)} instalados no Linux" }
+        Header { label: isEnglish ? "AGENTS" : "AGENTES"; note: isEnglish ? "catalog not accessed" : "catálogo não acessado" }
         if len(installed) == 0 { Column {
           gap: 8
           padding: [11, 10]
@@ -1014,7 +1014,7 @@ face "Central de Gerenciamento de IA" {
             Button { text: consentOpenCode ? (isEnglish ? "Allowed · turn off" : "Permitido · desligar") : (isEnglish ? "Allow" : "Autorizar"); color: consentOpenCode ? green : yellow; onTap: consentOpenCode = !consentOpenCode }
           }
           Row { fill: width; align: center; gap: 8
-            Column { weight: 1; gap: 2; Text { text: isEnglish ? "Device and Linux system telemetry" : "Telemetria do dispositivo e Linux"; style: label; color: foreground }; Text { text: isEnglish ? "Android device/system/battery/network metrics, Linux CPU/RAM/swap/storage/GPU and top process names/resource usage." : "Métricas Android do dispositivo/sistema/bateria/rede, CPU/RAM/swap/armazenamento/GPU Linux e nomes/uso de recursos dos principais processos."; style: small; color: muted; maxLines: 4 } }
+            Column { weight: 1; gap: 2; Text { text: isEnglish ? "Linux system telemetry" : "Telemetria do sistema Linux"; style: label; color: foreground }; Text { text: isEnglish ? "CPU/RAM/swap/storage/GPU and top process names/resource usage. Android device APIs and the installed-agent catalog are not accessed." : "CPU/RAM/swap/armazenamento/GPU e nomes/uso de recursos dos principais processos. APIs Android e catálogo de agentes não são acessados."; style: small; color: muted; maxLines: 4 } }
             Button { text: consentSystem ? (isEnglish ? "Allowed · turn off" : "Permitido · desligar") : (isEnglish ? "Allow" : "Autorizar"); color: consentSystem ? green : yellow; onTap: consentSystem = !consentSystem }
           }
           Row { fill: width; align: center; gap: 8
