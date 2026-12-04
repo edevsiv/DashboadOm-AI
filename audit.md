@@ -86,7 +86,7 @@ As capturas e o GIF anteriores continham contagens, modelos, atividade de ferram
 
 **Situação antes desta atualização:** os blobs antigos continuavam nos commits públicos; a mitigação inicial apenas trocou os arquivos da árvore atual.
 
-**Remediação executada nesta atualização:** os blobs de `assets/` foram removidos de todos os commits alcançáveis de `main`; as capturas atuais, geradas sem consentimento em variantes isoladas, foram adicionadas novamente no topo. A atualização reescrita de `main` será publicada com force-push autorizado pelo pedido. Cópias já clonadas, forks, Pull Requests antigos e caches do GitHub continuam fora do controle desta branch.
+**Remediação executada nesta atualização:** os blobs de `assets/` foram removidos dos commits antigos alcançáveis de `main`; as capturas atuais, geradas sem consentimento em variantes isoladas, foram adicionadas novamente no topo. A branch reescrita foi publicada com force-push autorizado pelo pedido, e `main` foi sincronizada/validada localmente. Cópias já clonadas, forks, Pull Requests antigos e caches do GitHub continuam fora do controle desta branch.
 
 ### A-10 — Ausência de controle rápido para pausar o dashboard
 
@@ -127,6 +127,8 @@ Foi feita nova leitura de todas as declarações `source`, estados `secret`/`per
 - `owl-check` concluiu nos estados ligado e desligado; `owl-send` alternou o controle mestre sem alterar o arquivo do widget.
 - Capturas dos seis separadores, modos da Rede, detalhes do Sistema e estado desligado geradas em cópias temporárias com permissões falsas; estado/capturas de usuário ativo não foram lidos.
 - `git diff --check` executado durante a revisão.
+- `git rev-list --objects main` confirma que os únicos blobs sob `assets/` são os atuais, adicionados depois dos commits reescritos; o clone local foi coletado após expiração dos reflogs.
+- Pull request da loja aberto: [#742](https://github.com/SimonSchubert/omarchy-widgets/pull/742), descrição informada abaixo.
 - Inspeção estática de fontes Android, consultas SQLite, comandos, hosts, controles de consentimento e caminhos de renderização após revogação.
 
 Não habilitei as permissões para testar fontes reais, não inseri chaves e não fiz testes de exploração ou servidor HTTP falso; isso evitaria ler/transmitir dados privados nesta auditoria. Portanto, a operação de cada fonte após opt-in foi revisada estaticamente, não validada por teste dinâmico.
@@ -139,6 +141,8 @@ Não habilitei as permissões para testar fontes reais, não inseri chaves e nã
 4. **Cofre de segredos/runtime:** proteção em repouso das chaves depende da implementação e do dispositivo Omalauncher; o widget não controla essa camada.
 5. **Fonte/uso real:** quando opt-in, métricas de processo, sessões, custos e dados de provedor são exibidos localmente na tela. Pessoas com acesso ao dispositivo podem observá-los.
 6. **Loja:** esta auditoria é estática e limitada ao widget. Não substitui a revisão automatizada/manual da loja, auditoria do runtime/dependências, verificação da proteção de segredos nem revisão de permissões no Android.
+
+O verificador local da loja (`owl.jar review`) compila/lista o face, mas acusa duas expressões `cmd(...)` dinâmicas como erros de construção segura e alerta sobre intervalos de polling. Esses comandos usam scripts constantes e condições explícitas de consentimento, sem texto de usuário interpolado; o PR #742 informa o resultado e aguarda revisão humana dos mantenedores antes de merge.
 
 ## Conclusão
 
